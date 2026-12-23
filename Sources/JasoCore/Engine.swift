@@ -1,0 +1,161 @@
+import CoreServices
+import Foundation
+
+/// 폴더를 지켜보다가 새로 생기거나 바뀐 이름을 고친다.
+public final class Engine {
+  public var onFix: ((Change) -> Void)?
+  public var onZip: ((String, Int) -> Void)?
+  /// 새로 만든 압축 안의 이름도 고칠지
+  public var zips = true
+  public let roots: [String]
+  let skip: Set<String>
+  private let q = DispatchQueue(label: "jaso.engine", qos: .utility)
+  private var stream: FSEventStreamRef?
+  private var kept: Set<String>
+  private var tries: [String: (n: Int, since: Date)] = [:]
+  private var waiting: [String: (size: off_t, time: Int)] = [:]
+
+  /// kept: 쓰는 사람이 되돌린 파일. 다시 고치지 않는다.
+  public init(roots: [String], skip: Set<String> = [], kept: Set<String> = []) {
+    self.roots = roots.map { p in realpath(p, nil).map { defer { free($0) }; return String(cString: $0) } ?? p }
+    self.skip = skip
+    self.kept = Set(kept.map(Hangul.joined))
+  }
+  deinit { stop() }
+
+  public var lastEvent: UInt64 { stream.map { FSEventStreamGetLatestEventId($0) } ?? 0 }
+
+  /// 새로 저장된 것으로 칠 일. 열어 보기만 해도 맥이 꼬리표(확장 속성)를 붙이는데 그런 알림은 넘긴다
+  static let saved = UInt32(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemModified)
+  /// 이때부터 바뀐 파일만 저절로 고친다. 옛날 파일은 쓰는 사람이 고치기를 누를 때만
+  private var from = 0
+
+  @discardableResult public func start(since: UInt64? = nil, from date: Date? = nil) -> Bool {
+    stop()
+    from = date.map { Int($0.timeIntervalSince1970) - 2 } ?? (since == nil ? Int(Date().timeIntervalSince1970) - 2 : 0)
+    var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+    let cb: FSEventStreamCallback = { _, info, n, paths, flags, _ in
+      let me = Unmanaged<Engine>.fromOpaque(info!).takeUnretainedValue()
+      let a = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as! [String]
+      me.handle((0..<n).map { (a[$0], flags[$0]) })
+    }
+    let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagUseCFTypes
+    guard let s = FSEventStreamCreate(nil, cb, &ctx, roots as CFArray, since ?? FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.1, UInt32(flags)) else { return false }
+    // 빼는 곳 안에 직접 고른 폴더(구글 드라이브 같은)가 있으면 알림은 다 받고 아래에서 거른다
+    if !skip.isEmpty, !roots.contains(where: { r in skip.contains { r.hasPrefix($0 + "/") } }) { FSEventStreamSetExclusionPaths(s, Array(skip.prefix(8)) as CFArray) }
+    FSEventStreamSetDispatchQueue(s, q)
+    stream = s
+    return FSEventStreamStart(s)
+  }
+
+  public func stop() {
+    guard let s = stream else { return }
+    stream = nil
+    FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s)
+  }
+
+  public func keep(_ path: String) { q.sync { _ = kept.insert(Hangul.joined(path)) } }
+
+  /// 지켜보는 곳 안이고, 건드리면 안 되는 폴더 속이 아닌가
+  func watched(_ folder: String) -> Bool {
+    guard let r = roots.filter({ folder == $0 || folder.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) else { return false }
+    if skip.contains(where: { $0.hasPrefix(r + "/") && (folder == $0 || folder.hasPrefix($0 + "/")) }) { return false }
+    return !folder.dropFirst(r.count).split(separator: "/").contains { Rules.leaveInside(String($0)) }
+  }
+
+  func handle(_ events: [(String, FSEventStreamEventFlags)]) {
+    var seen = Set<String>(), inside = Set<String>(), missed = Set<String>()
+    for (raw, f) in events {
+      let p = raw.count > 1 && raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+      if f & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 { missed.insert(p); continue } // 맥이 알림을 건너뛴 경우
+      if f & Self.saved == 0 { continue }
+      let folder = (p as NSString).deletingLastPathComponent, name = (p as NSString).lastPathComponent
+      if Rules.leaveName(name) { continue } // 받는 중인 파일처럼 쉴 새 없이 바뀌는 것
+      // 알림이 온 파일만 본다. 같은 폴더의 옛날 파일은 건드리지 않는다
+      if seen.insert(p).inserted, watched(folder), let real = Files.realName(p) {
+        if fresh(folder, real) { one(folder, real) }
+        if !Hangul.isSplit(real), Rules.ext(real) != "zip" { Tag.take(p) } // 쓰는 사람이 이름을 바꿔 괜찮아진 파일
+      }
+      // 다른 곳에서 통째로 옮겨 온 폴더는 안쪽 알림이 오지 않는다
+      if f & UInt32(kFSEventStreamEventFlagItemIsDir) != 0, f & UInt32(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemCreated) != 0 { inside.insert(p) }
+      if Rules.ext(p) == "zip", watched(folder) { waitZip(Hangul.joined(p)) }
+    }
+    for d in inside where watched(d) { Files.walk(d, deep: true, skip: skip) { self.one($0, $1) } }
+    for d in missed {
+      for r in watched(d) ? [d] : roots.filter({ $0.hasPrefix(d) }) { Files.walk(r, deep: true, skip: skip) { if Files.arrived($0 + "/" + $1) >= self.from { self.one($0, $1) } } }
+    }
+  }
+
+  private func fresh(_ folder: String, _ name: String) -> Bool {
+    var s = stat()
+    return from == 0 || (lstat(folder + "/" + name, &s) == 0 && s.st_ctimespec.tv_sec >= from)
+  }
+  private func one(_ folder: String, _ name: String) {
+    guard Hangul.isSplit(name), !kept.contains(Hangul.joined(folder + "/" + name)) else { return }
+    guard mayTry(Hangul.joined(folder + "/" + name)) else { return }
+    if case .fixed(let c) = Files.fixName(folder: folder, name: name) { onFix?(c) }
+  }
+  /// 다른 프로그램이 이름을 자꾸 되돌리면 10분에 세 번까지만 고치고 물러난다
+  private func mayTry(_ p: String) -> Bool {
+    let now = Date()
+    if tries.count > 5000 { tries = tries.filter { now.timeIntervalSince($0.value.since) < 600 } }
+    guard let t = tries[p], now.timeIntervalSince(t.since) < 600 else { tries[p] = (1, now); return true }
+    tries[p] = (t.n + 1, t.since)
+    return t.n < 3
+  }
+
+  /// 압축이 다 만들어질 때까지 기다렸다가 고친다
+  private func waitZip(_ p: String) {
+    guard zips else { return }
+    let known = waiting[p] != nil
+    waiting[p] = waiting[p] ?? (-1, 0)
+    if !known { q.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.checkZip(p) } }
+  }
+  private func checkZip(_ p: String) {
+    var s = stat()
+    guard let old = waiting[p], lstat(p, &s) == 0, !kept.contains(p) else { waiting[p] = nil; return }
+    if s.st_size != old.size || s.st_mtimespec.tv_sec != old.time {
+      waiting[p] = (s.st_size, s.st_mtimespec.tv_sec)
+      q.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.checkZip(p) }
+      return
+    }
+    waiting[p] = nil
+    if !Zip.isDownloaded(p), case .fixed(let n) = Zip.fix(p) { onZip?(p, n) }
+  }
+
+  /// 지금 보내면 깨지는 파일
+  public func bad(limit: Int = 500) -> [String] {
+    let kept = q.sync { self.kept } // 세는 동안에도 고치기는 계속 돌아간다
+    var out: [String] = []
+    for r in roots { let keeps = Files.disk(r) == .keeps; Files.walk(r, deep: true, skip: skip) { f, n in
+      Files.finish(f, n)
+      let split = keeps && Hangul.isSplit(n)
+      guard out.count < limit, !Rules.leaveName(n), split || Rules.ext(n) == "zip" else { return }
+      let p = f + "/" + n
+      if kept.contains(Hangul.joined(p)) { return }
+      if split || (Zip.broken(p) ?? 0) > 0 { out.append(p) }
+    } }
+    return out
+  }
+  /// 깨지는 파일에 빨간 점을 붙인다. 방금 생기거나 바뀐 파일은 맥이 알림을 합쳐 보내서 새로 저장한 것으로 보이니 1분 뒤에 붙인다. 남은 것이 있으면 true
+  public static func dots(_ bad: [String]) -> Bool {
+    let now = Int(Date().timeIntervalSince1970)
+    var later = false
+    for p in bad where !Tag.set(p) { if now - Files.arrived(p) < 60 { later = true } else { Tag.put(p) } }
+    return later
+  }
+  /// 이제 괜찮은 파일에서 점을 뗀다. all이면 모두 뗀다
+  public func cleanDots(all: Bool = false) {
+    for r in roots { Files.walk(r, deep: true, skip: skip) { f, n in
+      let p = f + "/" + n
+      if Tag.on(p), all || !Check.look(p).bad { Tag.take(p) }
+    } }
+  }
+  public func fixAll() {
+    q.sync { for r in roots { Files.walk(r, deep: true, skip: skip) { f, n in
+      self.one(f, n)
+      let p = f + "/" + Hangul.joined(n)
+      if Rules.ext(n) == "zip", !self.kept.contains(p), case .fixed(let c) = Zip.fix(p) { self.onZip?(p, c) }
+    } } }
+  }
+}

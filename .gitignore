@@ -1,0 +1,13 @@
+.build/
+dist/
+.DS_Store
+# 안에서만 보는 정리와 옛 코드
+plan/
+old/
+# 열쇠와 인증서는 절대 넣지 않는다
+*.p12
+*.p8
+*.cer
+*.key
+*.pem
+.env*
