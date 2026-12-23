@@ -16,13 +16,13 @@
 - `test/weight.py`: 파일 3만 개를 두고 메모리, CPU, 고쳐지는 시간을 잰다(1분쯤, 다른 시험과 같이 돌리지 않는다)
 - `test/dots.sh make` 다음 `test/dots.sh`: 빨간 점. 점이 붙은 옛날 파일의 이름이 바뀌지 않는지까지
 - `test/service.sh`: 우클릭 서비스가 앱까지 닿는지. 확인 창이 잠깐 뜬다
-- `node test/chrome.mjs`: 진짜 크롬에 `chrome/` 확장을 넣고 파일을 올려 보는 시험
+- `node test/chrome.mjs [다른 브라우저의 실행 파일]`: 진짜 크롬에 파일을 올려 보는 시험. 고친 파일은 확장 없이도 그대로 올라가는지, 안 고친 파일은 `chrome/` 확장이 합치는지
 
 | 폴더 | 하는 일 |
 |---|---|
 | `Sources/JasoCore` | 한글 합치기(Hangul), 이름 고치기와 건드리지 않을 것(Files), 압축(Zip), 폴더 지켜보기(Engine), 보내도 되는지 판정(Check) |
 | `Sources/Jaso` | 메뉴 막대 앱(Menu), "보내도 되는지 확인" 창(Window) |
-| `chrome` | 크롬 확장 |
+| `chrome` | 크롬 확장. 앱이 고친 파일에는 필요 없다. 앱이 안 보는 폴더의 파일까지 막고 싶을 때만 |
 | `art` | 아이콘 그림. 고친 뒤 `art/make.sh` |
 
 고칠 때 조심할 것:

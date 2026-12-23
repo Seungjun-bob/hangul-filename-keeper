@@ -27,5 +27,19 @@ W=$(pgrep -P $P); [ -n "$W" ]; ok "창이 따로 떠 있음"
 kill $W; dead $W; ok "창이 꺼짐"; kill -0 $P; ok "창이 꺼져도 앱은 살아 있음"
 python3 -c "import sys,unicodedata as U;open(sys.argv[1]+'/own/'+U.normalize('NFD','또 저장.txt'),'w').write('a')" "$H"; sleep 1.5; look 2
 kill $P; dead $P; ok "종료됨"
+# 고친 파일이 창에 빨간 글씨로 남지 않는지 찍어서 본다. 화면이 잠겨 있으면 못 찍는다
+python3 -c "import sys,unicodedata as U;[open(sys.argv[1]+'/Documents/'+U.normalize('NFD',n),'w').write('a') for n in ('가나.txt','다라.txt')]" "$H"
+run -show YES -do "fixAll"; sleep 5.5; W=$(pgrep -P $P); swift - $W "$H" <<'X'
+import Cocoa
+let a = CommandLine.arguments, w = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]).first { "\($0["kCGWindowOwnerPID"]!)" == a[1] && ($0["kCGWindowLayer"] as? Int) == 0 }
+guard let n = w?["kCGWindowNumber"] else { print("건너뜀 고친 파일의 글씨 색(화면이 잠겨 창을 못 찍음)"); exit(0) }
+let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-o", "-l\(n)", a[2] + "/w.png"]; try! p.run(); p.waitUntilExit()
+guard let d = try? Data(contentsOf: URL(fileURLWithPath: a[2] + "/w.png")), let b = NSBitmapImageRep(data: d) else { print("건너뜀 고친 파일의 글씨 색(찍지 못함)"); exit(0) }
+var red = 0, dark = 0
+for y in b.pixelsHigh / 5..<b.pixelsHigh { for x in 0..<b.pixelsWide { guard let c = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+  if c.redComponent > 0.7, c.greenComponent < 0.4, c.blueComponent < 0.4 { red += 1 }; if c.redComponent < 0.3 { dark += 1 } } }
+print(dark > 500 && red < 20 ? "통과" : "실패", "고친 파일이 빨갛게 남지 않음 (빨강 \(red))")
+X
+kill $P; dead $P
 run -show YES; sleep 3; W=$(pgrep -P $P); kill $P; dead $P && dead $W; ok "앱을 종료하면 창도 꺼짐"
 run -show YES; sleep 3; W=$(pgrep -P $P); kill -9 $P; wait $P 2>/dev/null; dead $W; ok "앱이 갑자기 꺼져도 창이 남지 않음"

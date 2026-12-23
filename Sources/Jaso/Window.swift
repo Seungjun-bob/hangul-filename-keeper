@@ -125,7 +125,7 @@ struct CheckView: View {
     let zipOnly = s.asked.count == 1 && s.asked[0].path.lowercased().hasSuffix(".zip")
     if !s.made.isEmpty {
       title("만든 압축")
-      ForEach(s.made) { r in line(r).onDrag { NSItemProvider(contentsOf: URL(fileURLWithPath: r.path)) ?? NSItemProvider() }; Divider() }
+      ForEach(lines("만든", s.made)) { l in let r = l.row; line(r).onDrag { NSItemProvider(contentsOf: URL(fileURLWithPath: r.path)) ?? NSItemProvider() }; Divider() }
       Text("카톡이나 메일 창에 바로 끌어다 놓아도 돼요. 원래 파일은 그대로 있어요.").foregroundStyle(.secondary).padding(.vertical, 8)
     }
     HStack {
@@ -135,17 +135,20 @@ struct CheckView: View {
       else if !zipOnly { Button("보낼 압축 만들기") { b.say("pack") } }
     }.padding(.top, s.made.isEmpty ? 0 : 6)
     if let n = s.note { Text(n).foregroundStyle(.red).padding(.bottom, 6) }
-    ForEach(s.asked) { r in line(r); Divider() }
-    Text("크롬으로 올릴 때는 크롬 확장도 켜 두세요. 메일 앱이나 텔레그램은 보내면서 파일 이름이 다시 깨질 수 있어요. 압축으로 보내면 안에 든 이름은 그대로예요.")
+    ForEach(lines("확인", s.asked)) { l in line(l.row); Divider() }
+    Text("메일 앱이나 텔레그램은 보내면서 파일 이름이 다시 깨질 수 있어요. 압축으로 보내면 안에 든 이름은 그대로예요.")
       .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
   }
   func title(_ t: String) -> some View { Text(t).font(.headline).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
   @ViewBuilder func part(_ t: String, _ rows: [Row]) -> some View {
     if !rows.isEmpty {
       title(t)
-      ForEach(rows) { r in line(r); Divider() }
+      ForEach(lines(t, rows)) { l in line(l.row); Divider() }
     }
   }
+  /// 같은 파일이 두 목록에 있으면 창이 예전 줄을 그대로 옮겨 그린다. 고친 파일이 빨갛게 남지 않게 목록마다 다른 번호를 준다
+  struct Line: Identifiable { let id: [String], row: Row }
+  func lines(_ part: String, _ rows: [Row]) -> [Line] { rows.map { Line(id: [part, $0.path], row: $0) } }
   func line(_ r: Row) -> some View {
     HStack(spacing: 10) {
       Image(nsImage: NSWorkspace.shared.icon(forFile: r.path)).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
