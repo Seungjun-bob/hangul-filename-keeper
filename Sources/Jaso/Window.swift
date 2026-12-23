@@ -225,7 +225,7 @@ struct SettingsView: View {
           Toggle(isOn: on("auto", s.auto)) { Text("새 버전 자동으로 설치") }
           LabeledContent("지금 버전 \(s.version)") { Button("업데이트 확인") { b.say("update") } }
         } else { LabeledContent("지금 버전", value: s.version) }
-        LabeledContent { Button("문제 알리기") { b.say("report") } } label: { Text("이상한 점이 있었나요?"); Text(verbatim: "help@seisalab.com으로 메일을 써요. 파일 이름은 넣지 않아요.") }
+        LabeledContent { Button("문제 신고") { b.say("report") } } label: { Text("이상한 점이 있었나요?"); Text(verbatim: "help@seisalab.com으로 메일을 써요. 파일 이름은 넣지 않아요.") }
       }
     }.formStyle(.grouped).frame(minWidth: 460, minHeight: 420)
   }

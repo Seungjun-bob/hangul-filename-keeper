@@ -29,10 +29,13 @@ public final class Engine {
   static let saved = UInt32(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemModified)
   /// 이때부터 바뀐 파일만 저절로 고친다. 옛날 파일은 쓰는 사람이 고치기를 누를 때만
   private var from = 0
+  /// 이때부터 생긴 파일은 곧 고칠 것이라 점을 미룬다. 멈췄다 켠 것이면 켠 바로 그때, 꺼져 있던 동안의 것까지 고칠 때는 from과 같다
+  public private(set) var live = 0
 
   @discardableResult public func start(since: UInt64? = nil, from date: Date? = nil) -> Bool {
     stop()
     from = date.map { Int($0.timeIntervalSince1970) - 2 } ?? (since == nil ? Int(Date().timeIntervalSince1970) - 2 : 0)
+    live = date == nil && since == nil ? Int(Date().timeIntervalSince1970) : from
     var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
     let cb: FSEventStreamCallback = { _, info, n, paths, flags, _ in
       let me = Unmanaged<Engine>.fromOpaque(info!).takeUnretainedValue()
@@ -73,7 +76,7 @@ public final class Engine {
       if Rules.leaveName(name) { continue } // 받는 중인 파일처럼 쉴 새 없이 바뀌는 것
       // 알림이 온 파일만 본다. 같은 폴더의 옛날 파일은 건드리지 않는다
       if seen.insert(p).inserted, watched(folder), let real = Files.realName(p) {
-        if fresh(folder, real) { one(folder, real) }
+        if fresh(folder, real), !Tag.echo(folder + "/" + real) { one(folder, real) }
         if !Hangul.isSplit(real), Rules.ext(real) != "zip" { Tag.take(p) } // 쓰는 사람이 이름을 바꿔 괜찮아진 파일
       }
       // 다른 곳에서 통째로 옮겨 온 폴더는 안쪽 알림이 오지 않는다
@@ -137,11 +140,12 @@ public final class Engine {
     } }
     return out
   }
-  /// 깨지는 파일에 빨간 점을 붙인다. 방금 생기거나 바뀐 파일은 맥이 알림을 합쳐 보내서 새로 저장한 것으로 보이니 1분 뒤에 붙인다. 남은 것이 있으면 true
-  public static func dots(_ bad: [String]) -> Bool {
+  /// 깨지는 파일에 빨간 점을 붙인다. 지켜보기 시작한 때(live)보다 뒤에 생긴 파일은 곧 이름을 고칠 것이라 1분 뒤에도 그대로면 붙인다.
+  /// 멈춰 있던 동안 생긴 파일은 저절로 고치지 않으니 바로 붙인다. 남은 것이 있으면 true
+  public static func dots(_ bad: [String], live: Int) -> Bool {
     let now = Int(Date().timeIntervalSince1970)
     var later = false
-    for p in bad where !Tag.set(p) { if now - Files.arrived(p) < 60 { later = true } else { Tag.put(p) } }
+    for p in bad where !Tag.set(p) { let a = Files.arrived(p); if a >= live, now - a < 60 { later = true } else { Tag.put(p) } }
     return later
   }
   /// 이제 괜찮은 파일에서 점을 뗀다. all이면 모두 뗀다

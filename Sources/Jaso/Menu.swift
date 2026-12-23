@@ -130,17 +130,17 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard !looking else { return }
     looking = true
     DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
-      let (e, whole, known, asked, last) = DispatchQueue.main.sync { () -> (Engine?, Bool, [String], [String], [String]) in
+      let (e, live, whole, known, asked, last) = DispatchQueue.main.sync { () -> (Engine?, Int, Bool, [String], [String], [String]) in
         let whole = self.lookAll
         self.looking = false
         self.lookAll = false
-        return (whole ? self.engine ?? self.fresh() : nil, whole, self.bad.map(\.path), self.asked.map(\.path), self.recent.prefix(20).map(\.path))
+        return (whole ? self.engine ?? self.fresh() : nil, self.engine?.live ?? 0, whole, self.bad.map(\.path), self.asked.map(\.path), self.recent.prefix(20).map(\.path))
       }
       let rows = (whole ? e!.bad() : known).map(Row.init), bad = rows.filter(\.verdict.bad)
       self.dotQ.sync {
         guard self.dots, !self.paused, !self.quitting else { return }
         if whole { e!.cleanDots() } else { for r in rows where !r.verdict.bad { Tag.take(r.path) } }
-        if Engine.dots(bad.map(\.path)) { DispatchQueue.main.async { self.again() } }
+        if Engine.dots(bad.map(\.path), live: live) { DispatchQueue.main.async { self.again() } }
       }
       if whole { malloc_zone_pressure_relief(nil, 0) } // 훑느라 쓴 메모리를 맥에 돌려준다
       let again = asked.map(Row.init), fixed = last.filter { Files.realName($0) != nil }.map(Row.init).filter { !$0.verdict.bad }
@@ -303,7 +303,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     m.addItem(.separator())
     add(m, "설정…", #selector(settings)).keyEquivalent = ","
-    add(m, "문제 알리기…", #selector(report))
+    add(m, "문제 신고…", #selector(report))
     add(m, paused ? "다시 켜기" : "잠시 멈추기", #selector(pause))
     add(m, "종료", #selector(NSApplication.terminate(_:)), NSApp).keyEquivalent = "q"
   }

@@ -46,3 +46,19 @@ swiftc "$H/q.swift" -o "$H/q"
 "$H/q" $P; gone; count "종료하면 점이 모두 떨어짐" 0
 on; count "다시 켜면 다시 붙음" 120
 kill $P; gone; count "종료 신호로 꺼도 떨어짐" 0
+# 멈춰 둔 동안 만든 파일: 다시 켜면 바로 점이 붙고 이름은 그대로다가, 다시 저장하면 고쳐진다
+defaults write com.seisalab.hangulkeeper.test.dots paused -bool YES
+CFFIXED_USER_HOME="$H" HOME="$H" "$B" -started YES -do resume & P=$!
+python3 - "$H" <<'P'
+import os,sys,unicodedata as U,time,subprocess
+d=sys.argv[1]+"/Downloads"; N=lambda s:U.normalize("NFD",s); f=N("멈춘 동안")+".docx"; p=d+"/"+f
+names=lambda:[x.decode() for x in os.listdir(d.encode())]; dot=lambda:"_kMDItemUserTags" in subprocess.run(["xattr",p],capture_output=True,text=True).stdout
+def t(n,v): print("통과" if v else "실패",n)
+time.sleep(.8); open(p,"w").write("a"); b=time.time(); time.sleep(.6); t("멈춰 있을 때는 점도 이름도 그대로",f in names() and not dot())
+while not dot() and time.time()-b<20: time.sleep(.1)
+w=time.time()-b; t(f"다시 켜면 바로 점이 붙음(만든 지 {w:.1f}초)",w<8)
+time.sleep(5); t("점을 붙였다고 이름을 고치지는 않음",f in names())
+n=N("켜져 있을 때")+".docx"; open(d+"/"+n,"w").write("a"); open(p,"a").write("b"); time.sleep(2)
+t("다시 저장하면 고쳐지고 점이 떨어짐",f not in names() and U.normalize("NFC",f) in names() and not dot()); t("켜져 있을 때 만든 파일은 바로 고쳐짐",n not in names() and U.normalize("NFC",n) in names())
+P
+kill $P; gone

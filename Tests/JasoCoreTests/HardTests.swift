@@ -22,7 +22,7 @@ final class HardTests: XCTestCase {
     let lock = d + "/" + nfd("잠긴 파일.txt"), box = d + "/box"; put(lock, "내용"); chflags(lock, UInt32(UF_IMMUTABLE)); dir(box); put(box + "/" + nfd("읽기만.txt"), "내용"); chmod(box, 0o555)
     guard case .failed = Files.fixName(folder: d, name: nfd("잠긴 파일.txt")), case .failed = Files.fixName(folder: box, name: nfd("읽기만.txt")) else { return XCTFail() }
     XCTAssertEqual(text(lock), "내용"); XCTAssertEqual(text(box + "/" + nfd("읽기만.txt")), "내용")
-    let e = Engine(roots: [d]); e.fixAll(); XCTAssertEqual(e.bad().count, 2); _ = Engine.dots(e.bad()); e.cleanDots(all: true)
+    let e = Engine(roots: [d]); e.fixAll(); XCTAssertEqual(e.bad().count, 2); _ = Engine.dots(e.bad(), live: e.live); e.cleanDots(all: true)
     guard case .made(let z, _) = Pack.make([box + "/" + nfd("읽기만.txt")], spare: d) else { return XCTFail() }; XCTAssertTrue(z.hasPrefix(d + "/") && !z.hasPrefix(box)) // 옆에 못 만들면 다른 곳에
   }
   /// 못 읽는 폴더, 끊어진 바로가기, 제자리를 가리키는 바로가기가 섞여 있어도 끝까지 훑는다
@@ -99,7 +99,7 @@ final class HardTests: XCTestCase {
   /// 여러 곳에서 한꺼번에 불러도 엉키지 않는다
   func testAllAtOnce() {
     let e = Engine(roots: [d]); e.start(); usleep(300_000)
-    DispatchQueue.concurrentPerform(iterations: 8) { k in for i in 0..<60 { switch k % 4 { case 0: self.put(self.d + "/" + self.nfd("파일 \(k)-\(i).txt"), "\(k)-\(i)"); case 1: _ = e.bad(); case 2: _ = Engine.dots(e.bad()); default: e.keep(self.d + "/지킬 것 \(i).txt"); if i % 10 == 0 { e.fixAll(); e.cleanDots() } } } }
+    DispatchQueue.concurrentPerform(iterations: 8) { k in for i in 0..<60 { switch k % 4 { case 0: self.put(self.d + "/" + self.nfd("파일 \(k)-\(i).txt"), "\(k)-\(i)"); case 1: _ = e.bad(); case 2: _ = Engine.dots(e.bad(), live: e.live); default: e.keep(self.d + "/지킬 것 \(i).txt"); if i % 10 == 0 { e.fixAll(); e.cleanDots() } } } }
     XCTAssertTrue(until { self.names(self.d).count == 120 && !self.names(self.d).contains(where: Hangul.isSplit) }); for k in [0, 4] { for i in 0..<60 { XCTAssertEqual(text(d + "/파일 \(k)-\(i).txt"), "\(k)-\(i)") } }; e.stop()
   }
   /// 아무 이름으로나 묶어도 풀면 파일 수와 내용이 같다

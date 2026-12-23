@@ -72,15 +72,24 @@ final class JasoTests: XCTestCase {
     XCTAssertTrue(Tag.write(p, [])); Tag.put(p); Tag.take(p); XCTAssertEqual(getxattr(p, Tag.key, nil, 0, 0, 0), -1) // 우리 것뿐이었으면 흔적도 남기지 않는다
     setxattr(p, Tag.key, "x?", 2, 0, 0); XCTAssertFalse(Tag.put(p)); XCTAssertEqual(getxattr(p, Tag.key, nil, 0, 0, 0), 2) // 읽지 못하는 것은 건드리지 않는다
   }
+  /// 멈춰 있던 동안 만든 파일에는 바로 점이 붙고, 그 알림 때문에 이름이 바뀌지는 않는다. 다시 저장하거나 이름을 바꾸면 고친다
+  func testMadeWhilePausedGetsDotNow() {
+    let p = d + "/" + nfd("멈춘 동안.txt"), r = d + "/" + nfd("이름 바꿀 것.txt"); make(p); make(r); usleep(1_100_000); let e = Engine(roots: [d]); e.start(); usleep(300_000)
+    XCTAssertFalse(Engine.dots(e.bad(), live: e.live)); XCTAssertTrue(Tag.on(p)); XCTAssertTrue(Tag.on(r)); sleep(3); XCTAssertEqual(e.bad().count, 2)
+    let h = FileHandle(forWritingAtPath: p)!; h.seekToEndOfFile(); h.write(Data("b".utf8)); h.closeFile(); rename(r, d + "/" + nfd("바꾼 이름.txt"))
+    XCTAssertTrue(until { e.bad().isEmpty }); XCTAssertTrue(names(d).contains { same($0, "멈춘 동안.txt") }); XCTAssertTrue(names(d).contains { same($0, "바꾼 이름.txt") }); XCTAssertFalse(Tag.on(d + "/멈춘 동안.txt")); e.stop()
+    // 지켜보는 동안 막 생긴 파일은 곧 고칠 것이라 점을 미룬다
+    let q = d + "/" + nfd("막 생긴 것.txt"); make(q); XCTAssertTrue(Engine.dots([q], live: e.live)); XCTAssertFalse(Tag.on(q))
+  }
   /// 점이 붙었거나 열어 본 옛날 파일은 새 파일이 쏟아져도, 맥이 알림을 건너뛰어도 이름이 바뀌지 않는다
   func testDottedOldFilesStay() {
     for i in 0..<80 { make(d + "/" + nfd("옛날 \(i).txt")) }; sleep(61); let e = Engine(roots: [d]); e.start(); usleep(500_000)
-    let old = e.bad(); XCTAssertEqual(old.count, 80); XCTAssertFalse(Engine.dots(Array(old.prefix(60)))); for p in old.suffix(20) { setxattr(p, "test", "a", 1, 0, 0) }
+    let old = e.bad(); XCTAssertEqual(old.count, 80); XCTAssertFalse(Engine.dots(Array(old.prefix(60)), live: e.live)); for p in old.suffix(20) { setxattr(p, "test", "a", 1, 0, 0) }
     for i in 0..<300 { make(d + "/" + nfd("새것 \(i).txt")) }
     XCTAssertTrue(until { self.names(self.d).filter { self.same($0, Hangul.joined($0)) }.count == 300 }); sleep(1); XCTAssertEqual(e.bad().count, 80); XCTAssertEqual(old.filter(Tag.on).count, 60)
     e.stop(); e.handle([(d, UInt32(kFSEventStreamEventFlagMustScanSubDirs))]); XCTAssertEqual(e.bad().count, 80)
     make(d + "/" + nfd("놓친 것.txt")); e.handle([(d, UInt32(kFSEventStreamEventFlagMustScanSubDirs))]); XCTAssertEqual(e.bad().count, 80); XCTAssertTrue(names(d).contains { same($0, "놓친 것.txt") })
-    make(d + "/" + nfd("방금.hwp")); XCTAssertTrue(Engine.dots(e.bad())) // 방금 만든 것은 조금 뒤에
+    make(d + "/" + nfd("방금.hwp")); XCTAssertTrue(Engine.dots(e.bad(), live: e.live)) // 방금 만든 것은 조금 뒤에
     e.cleanDots(all: true); XCTAssertEqual(old.filter(Tag.on).count, 0); XCTAssertEqual(e.bad().count, 81)
   }
   /// 고치면 점이 떨어지고, 쓰는 사람이 한글 없는 이름으로 바꿔도 떨어진다
