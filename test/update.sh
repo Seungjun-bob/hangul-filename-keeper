@@ -12,7 +12,7 @@ else { let k = try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(conten
 K
 swiftc "$T/k.swift" -o "$T/k"; PUB=$("$T/k" new "$T/key")
 one() { # 버전, 자리
-  ditto dist/HangulKeeper.app "$2"; P="$2/Contents/Info.plist"; mkdir -p "$2/Contents/Frameworks"; ditto vendor/Sparkle.framework "$2/Contents/Frameworks/Sparkle.framework"
+  ditto dist/HangulKeeper.app "$2"; rm -rf "$2/Contents/PlugIns"; P="$2/Contents/Info.plist"; mkdir -p "$2/Contents/Frameworks"; ditto vendor/Sparkle.framework "$2/Contents/Frameworks/Sparkle.framework"
   for kv in "CFBundleIdentifier $ID" "CFBundleShortVersionString $1" "CFBundleVersion $1"; do plutil -replace ${kv% *} -string "${kv#* }" "$P"; done
   plutil -remove NSServices "$P"; plutil -insert SUFeedURL -string "http://localhost:$PORT/feed.xml" "$P"; plutil -insert SUPublicEDKey -string "$PUB" "$P"; plutil -insert SUEnableAutomaticChecks -bool YES "$P"; plutil -insert SUAutomaticallyUpdate -bool YES "$P"; plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$P"
   codesign --force --deep --sign - "$2" 2>/dev/null; }

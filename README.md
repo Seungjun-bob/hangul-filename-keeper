@@ -22,6 +22,7 @@
 |---|---|
 | `Sources/JasoCore` | 한글 합치기(Hangul), 이름 고치기와 건드리지 않을 것(Files), 압축(Zip), 폴더 지켜보기(Engine), 전송 가능한지 판정(Check) |
 | `Sources/Jaso` | 메뉴 막대 앱(Menu), "전송 가능 여부 확인" 창(Window) |
+| `Sources/Mail` | 맥 메일 앱 확장. 메일 앱이 보내기 직전에 넘겨주는 원본에서 첨부 이름만 합친다(MailNames). 쓰는 사람이 메일 설정에서 켜야 돈다 |
 | `chrome` | 크롬 확장. 앱이 고친 파일에는 필요 없다. 앱이 안 보는 폴더의 파일까지 막고 싶을 때만 |
 | `art` | 아이콘 그림. 고친 뒤 `art/make.sh` |
 
