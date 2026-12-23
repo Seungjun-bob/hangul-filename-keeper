@@ -1,9 +1,12 @@
 .build/
 dist/
 .DS_Store
-# 안에서만 보는 정리와 옛 코드
+# 안에서만 보는 정리, 옛 코드, 스토어 심사용 글과 사진
 plan/
 old/
+store/
+# Sparkle 2.11.1 공식 파일의 bin 에서 꺼낸 도구
+vendor/bin/
 # 열쇠와 인증서는 절대 넣지 않는다
 *.p12
 *.p8

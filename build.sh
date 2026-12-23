@@ -1,5 +1,6 @@
 #!/bin/bash
 # 앱을 만들어 dist/에 둔다. 사용: ./build.sh
+# 남에게 내놓을 판은 ./release.sh
 # 업데이트를 넣으려면 FEED(새 판 목록 주소)와 EDKEY(업데이트 공개 열쇠)를 준다. 없으면 업데이트 없는 판이 나온다
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -40,8 +41,11 @@ $UP
 <key>NSDownloadsFolderUsageDescription</key><string>다운로드 폴더에 있는 파일의 한글 이름을 고칩니다. 파일 내용은 보지 않습니다.</string>
 </dict></plist>
 P
-ID=$(security find-identity -v -p codesigning | grep -E 'Developer ID Application|Apple Development' | sort -k3 -r | head -1 | awk '{print $2}')
-S() { codesign --force --options runtime --timestamp=none --sign "${ID:--}" "$@"; }
+# 평소에는 개발용으로, 내놓는 판(RELEASE=1, release.sh가 줌)은 배포용으로 서명한다. 애플 인증에는 서명 시각이 있어야 하고 인터넷이 필요하다
+if [ -n "${RELEASE:-}" ]; then WHO='Developer ID Application'; TS=--timestamp; else WHO='Apple Development'; TS=--timestamp=none; fi
+ID=$(security find-identity -v -p codesigning | grep "$WHO" | head -1 | awk '{print $2}' || true)
+[ -n "$ID" ] || [ -z "${RELEASE:-}" ] || { echo "배포용 인증서가 이 맥에 없어요"; exit 1; }
+S() { codesign --force --options runtime $TS --sign "${ID:--}" "$@"; }
 K="$APP/Contents/Frameworks/Sparkle.framework"
 if [ -d "$K" ]; then # 안쪽 것부터 서명한다
   S "$K/Versions/B/XPCServices/Installer.xpc"; S --preserve-metadata=entitlements "$K/Versions/B/XPCServices/Downloader.xpc"; S "$K/Versions/B/Autoupdate"; S "$K/Versions/B/Updater.app"; S "$K"

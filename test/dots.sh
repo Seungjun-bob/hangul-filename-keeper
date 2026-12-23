@@ -8,7 +8,7 @@ for d in ("Desktop","Documents","Downloads","Library/Application Support","Libra
 for i in range(120): p=f"{h}/Downloads/{N('옛날 '+str(i))}.txt"; open(p,"w").write("a"); os.utime(p,(1.7e9,1.7e9))
 open(h+"/Downloads/괜찮은 파일.txt","w").write("a")
 import plistlib,subprocess
-subprocess.run(["xattr","-wx","com.apple.metadata:_kMDItemUserTags",plistlib.dumps(["업무\n4"],fmt=plistlib.FMT_BINARY).hex(),f"{h}/Downloads/{N('옛날 0')}.txt"],check=True) # 사장님이 붙인 태그
+subprocess.run(["xattr","-wx","com.apple.metadata:_kMDItemUserTags",plistlib.dumps(["업무\n4"],fmt=plistlib.FMT_BINARY).hex(),f"{h}/Downloads/{N('옛날 0')}.txt"],check=True) # 쓰는 사람이 붙인 태그
 P
 exit; fi
 A=$(( $(date +%s) - $(stat -f %B "$H/Downloads/괜찮은 파일.txt") )); [ $A -lt 62 ] && sleep $((62-A))
