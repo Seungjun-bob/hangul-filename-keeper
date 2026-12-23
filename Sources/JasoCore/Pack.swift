@@ -50,12 +50,23 @@ public enum Pack {
     return (out, left)
   }
 
+  /// 크롬, 팀즈, 맥 메일 앱은 전송하면서 압축 파일 이름도 다시 풀어 버린다. 그래서 한글 이름 대신 files-1224처럼 짓고, 원래 영어 이름이면 그대로 쓴다
+  static func title(_ i: Item) -> String {
+    let n = i.dir ? String(i.name.dropLast()) : split(i.name).0
+    return n.utf8.allSatisfy { $0 < 128 } ? n : today()
+  }
+  static func today() -> String {
+    var s = time(nil), m = tm()
+    localtime_r(&s, &m)
+    return String(format: "files-%02d%02d", m.tm_mon + 1, m.tm_mday)
+  }
+
   /// 첫 파일 옆에 만든다. USB 메모리거나 그 폴더에 쓸 수 없으면 다운로드 폴더에 만든다
   public static func make(_ paths: [String], spare: String = NSHomeDirectory() + "/Downloads") -> Outcome {
     let (items, left) = gather(paths)
     guard items.contains(where: { !$0.dir }) else { return .failed("압축할 파일이 없어요.") }
     if items.count > 65000 || items.reduce(0, { $0 + $1.size }) > 4_000_000_000 { return .failed("4GB보다 크거나 파일이 65,000개가 넘어서 압축할 수 없어요. 나누어 전송해 주세요.") }
-    let base = paths.count == 1 ? (items[0].dir ? String(items[0].name.dropLast()) : split(items[0].name).0) : "전송 파일"
+    let base = paths.count == 1 ? title(items[0]) : today()
     var fd: Int32 = -1, folder = "", tmp = ""
     let beside = (paths[0] as NSString).deletingLastPathComponent
     for f in Files.disk(beside) == .keeps ? [beside, spare] : [spare, beside] { // USB에 만들면 압축 이름이 또 풀어져 보인다
@@ -75,7 +86,7 @@ public enum Pack {
       guard let b = try Zip.book(h), b.entries.map(\.name) == items.map({ Data($0.name.utf8) }) else { throw Stop(why: "만든 압축 파일이 온전하지 않아 지웠어요. 다시 해 주세요.") }
       var i = 1
       while true {
-        let to = folder + "/" + base + (i == 1 ? "" : " \(i)") + ".zip"
+        let to = folder + "/" + base + (i == 1 ? "" : "-\(i)") + ".zip"
         if renamex_np(tmp, to, UInt32(RENAME_EXCL)) == 0 { kept = true; return .made(to, left: left) }
         if errno == ENOTSUP { // 덮어쓰지 않고 옮기기를 못 하는 디스크
           var s = stat()

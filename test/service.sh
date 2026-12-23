@@ -19,4 +19,4 @@ echo 'print(NSPerformService("한글 압축 시험", b) ? "통과 압축 서비�
 swiftc "$T/s.swift" -o "$T/s"; O=$("$T/s" "$F" $P "$A"); echo "$O" | grep -v '^창 '; I=$(echo "$O" | sed -n 's/^창 //p')
 [ -n "$I" ] && echo "통과 확인 창이 열림" || echo "실패 확인 창이 안 열림"; [ -n "$1" ] && [ -n "$I" ] && screencapture -x -o -l$I "$1"
 python3 -c "import os,sys,unicodedata as U;n=[x for x in os.listdir(sys.argv[1]) if x.endswith('xlsx')][0];print('통과 확인만 하고 이름은 그대로' if n!=U.normalize('NFC',n) else '실패 확인만 했는데 이름이 바뀜')" "$T"
-python3 -c "import sys,zipfile,glob,unicodedata as U;z=glob.glob(sys.argv[1]+'/*.zip');n=zipfile.ZipFile(z[0]).namelist() if z else [];print('통과 옆에 압축이 생기고 안의 이름이 온전함' if n==['우클릭 시험.xlsx'] else '실패 압축 '+str(n))" "$T"
+python3 -c "import sys,os,zipfile,glob;z=glob.glob(sys.argv[1]+'/*.zip');n=zipfile.ZipFile(z[0]).namelist() if z else [];print('통과 옆에 영어 이름으로 압축이 생기고 안의 이름이 온전함' if n==['우클릭 시험.xlsx'] and os.path.basename(z[0]).startswith('files-') else '실패 압축 '+str(n))" "$T"

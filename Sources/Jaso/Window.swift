@@ -35,7 +35,7 @@ final class Panes: NSObject, NSApplicationDelegate, NSWindowDelegate {
   func show(_ page: String) {
     let w: NSWindow
     if page == "settings" {
-      w = prefs ?? make("설정", 460, 600, [.titled, .closable], NSHostingView(rootView: SettingsView(b: b)))
+      w = prefs ?? make("설정", 460, 560, [.titled, .closable], NSHostingView(rootView: SettingsView(b: b)))
       prefs = w
     } else {
       w = check ?? make("전송 가능 여부 확인", 540, Self.tall(b.s), [.titled, .closable, .miniaturizable, .resizable], NSHostingView(rootView: CheckView(b: b) { [weak self] in self?.show("settings") }))
@@ -49,7 +49,7 @@ final class Panes: NSObject, NSApplicationDelegate, NSWindowDelegate {
   /// 파일이 없을 때 빈 창이 크게 뜨지 않게 내용만큼만 연다
   static func tall(_ s: Sight) -> CGFloat {
     let l = [s.asked, s.made, s.bad, s.fixed].filter { !$0.isEmpty }
-    return min(640, max(280, 192 + l.reduce(0) { $0 + 38 + CGFloat($1.count) * 50 } + (s.asked.isEmpty ? 0 : 92) + (s.made.isEmpty ? 0 : 36)))
+    return min(640, max(280, 192 + l.reduce(0) { $0 + 38 + CGFloat($1.count) * 50 } + (s.asked.isEmpty ? 0 : CheckView.notes(s.asked).isEmpty ? 16 : 56) + (s.made.isEmpty ? 0 : 36)))
   }
   /// 파일이 늘면 위쪽은 그대로 두고 아래로 늘린다. 줄이지는 않고, 쓰는 사람이 크기를 바꿨으면 건드리지 않는다
   func grow() {
@@ -82,8 +82,6 @@ struct CheckView: View {
   @ObservedObject var b: Board
   var settings: () -> Void = {}
   @State var over = false
-  @State var guide = false
-  @StateObject var mail = MailState()
   var s: Sight { b.s }
   var body: some View {
     VStack(spacing: 0) {
@@ -105,14 +103,13 @@ struct CheckView: View {
       }.padding(.horizontal, 20).padding(.vertical, 10)
     }
     .frame(minWidth: 480, minHeight: 280)
-    .sheet(isPresented: $guide) { MailGuide(mail: mail) { guide = false } }
     .dropDestination(for: URL.self) { u, _ in b.say("ask", u.map(\.path)); return true } isTargeted: { over = $0 }
   }
   var head: some View {
     let n = s.count, blind = s.watching.isEmpty, unsure = s.asked.contains { ![.ok, .plain].contains($0.verdict) }
     let mark: (String, Color) = n > 0 ? ("exclamationmark.circle.fill", .red) : s.paused || blind ? ("pause.circle.fill", .secondary) : unsure ? ("questionmark.circle.fill", .secondary) : ("checkmark.circle.fill", .green)
-    let title = n > 0 ? "전송 전에 고칠 파일이 \(n)개 있어요" : s.paused ? "일시 정지 중이에요" : blind ? "자동으로 고치는 폴더가 없어요" : unsure ? "한 번 더 볼 파일이 있어요" : "모두 전송 가능해요"
-    let sub = n > 0 ? "맥에서는 똑같아 보여도 윈도우에서는 아래처럼 보여요." : s.paused ? "새로 저장하는 파일 이름을 고치지 않고 있어요." : blind ? "설정에서 폴더를 골라 주세요." : unsure ? "아래 목록에서 확인해 주세요." : "새로 저장하는 파일도 바로 고쳐 드려요."
+    let title = n > 0 ? "전송 전에 고칠 파일이 \(n)개 있어요" : s.paused ? "일시 정지 중이에요" : blind ? "자동으로 고치는 폴더가 없어요" : unsure ? "한 번 더 볼 파일이 있어요" : "고칠 파일이 없어요"
+    let sub = n > 0 ? "맥에서는 똑같아 보여도 윈도우에서는 아래처럼 보여요." : s.paused ? "새로 저장하는 파일 이름을 고치지 않고 있어요." : blind ? "설정에서 폴더를 골라 주세요." : unsure ? "아래 목록에서 확인해 주세요." : "새로 저장하는 파일은 바로 고쳐 드려요."
     return HStack(alignment: .center, spacing: 14) {
       Image(systemName: mark.0).font(.system(size: 36)).foregroundStyle(mark.1).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
@@ -156,15 +153,15 @@ struct CheckView: View {
     }.padding(.top, s.made.isEmpty ? 0 : 6)
     if let n = s.note { Text(n).foregroundStyle(.red).padding(.bottom, 6) }
     ForEach(lines("확인", s.asked)) { l in line(l.row); Divider() }
-    if mail.on == false {
-      HStack(spacing: 12) {
-        Text("맥 메일 앱으로 전송하면 파일 이름이 다시 깨져요.").foregroundStyle(.secondary)
-        Spacer(minLength: 8)
-        Button("메일 앱에서 켜는 방법") { guide = true }
-      }.padding(.top, 10)
-    }
-    Text("텔레그램으로 전송하면 파일 이름이 다시 깨질 수 있어요. 여기서 만든 압축 파일로 전송하면 안에 든 이름은 깨지지 않아요.")
-      .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
+    let l = Self.notes(s.asked)
+    if !l.isEmpty { VStack(alignment: .leading, spacing: 4) { ForEach(l, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) } }.padding(.vertical, 8) }
+  }
+  static let chrome = "크롬에서 올릴 때는 크롬 확장 프로그램이 있어야 해요.", zip = "맥 메일 앱, 팀즈, 텔레그램은 압축 파일로 전송하세요."
+  /// 이름이 정상이어도 전송하면서 다시 깨뜨리는 앱이 있다. 한글이 없는 파일뿐이면 적지 않는다
+  static func notes(_ l: [Row]) -> [String] {
+    var dir: ObjCBool = false
+    guard l.contains(where: { $0.verdict != .plain || (FileManager.default.fileExists(atPath: $0.path, isDirectory: &dir) && dir.boolValue) }) else { return [] }
+    return [chrome, l.count == 1 && l[0].path.lowercased().hasSuffix(".zip") ? "맥 메일 앱, 팀즈, 텔레그램은 압축 파일 이름을 영어로 바꿔서 전송하세요." : zip]
   }
   func title(_ t: String) -> some View { Text(t).font(.headline).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
   @ViewBuilder func part(_ t: String, _ rows: [Row]) -> some View {
@@ -194,7 +191,7 @@ struct CheckView: View {
     case .name: return "윈도우에서는 " + Check.onWindows(r.name)
     case .zip(let n): return "압축 안에 깨지는 이름이 \(n)개 있어요"
     case .inside(let n): return "폴더 안에 깨지는 이름이 \(n)개 있어요"
-    case .ok: return "윈도우에서도 이름이 그대로 보여요"
+    case .ok: return "한글 이름이 정상이에요"
     case .plain: return "한글이 없는 이름이라 깨지지 않아요"
     case .usb: return "윈도우에 꽂으면 괜찮아요. 메일로는 압축해서 전송하세요"
     case .old: return "이 디스크에서는 못 고쳐요. 압축해서 전송하세요"
@@ -206,8 +203,6 @@ struct CheckView: View {
 
 struct SettingsView: View {
   @ObservedObject var b: Board
-  @StateObject var mail = MailState()
-  @State var guide = false
   static let colors: [(Int, String, Color)] = [(6, "빨강", .red), (7, "주황", .orange), (5, "노랑", .yellow), (2, "초록", .green), (4, "파랑", .blue), (3, "보라", .purple), (1, "회색", .gray)]
   var s: Sight { b.s }
   func on(_ w: String, _ v: Bool) -> Binding<Bool> { Binding(get: { v }, set: { b.say(w, [], $0) }) }
@@ -242,10 +237,6 @@ struct SettingsView: View {
           }
         }
         Toggle(isOn: on("zips", s.zips)) { Text("맥에서 만든 압축 파일도 고치기"); Text("압축 안에 든 파일 이름을 고쳐요. 인터넷에서 받은 압축 파일은 그대로 둬요.") }
-        LabeledContent {
-          if mail.on == true { Label { Text("켜짐") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) } }
-          else { Button("켜는 방법") { guide = true } }
-        } label: { Text("맥 메일 앱에서도 고치기"); Text("메일 앱은 전송하면서 이름을 다시 깨뜨려요. 켜면 전송할 때 고쳐요.") }
         Toggle(isOn: on("login", s.login)) { Text("로그인할 때 열기") }
       }
       if s.kept > 0 {
@@ -260,7 +251,7 @@ struct SettingsView: View {
         } else { LabeledContent("현재 버전", value: s.version) }
         LabeledContent { Button("문제 신고") { b.say("report") } } label: { Text("이상한 점이 있었나요?"); Text(verbatim: "help@seisalab.com으로 메일을 써요. 파일 이름은 넣지 않아요.") }
       }
-    }.formStyle(.grouped).frame(minWidth: 460, minHeight: 420).sheet(isPresented: $guide) { MailGuide(mail: mail) { guide = false } }
+    }.formStyle(.grouped).frame(minWidth: 460, minHeight: 420)
   }
   func add() {
     let p = NSOpenPanel()
@@ -271,7 +262,7 @@ struct SettingsView: View {
   }
 }
 
-/// 시험용: 화면을 그림으로 찍는다. Jaso --shot 폴더 그림.png [확인할 파일…]. 그림 이름에 dark, settings, made, paused, steps(메일 앱에서 켜는 방법)를 넣으면 그 화면
+/// 시험용: 화면을 그림으로 찍는다. Jaso --shot 폴더 그림.png [확인할 파일…]. 그림 이름에 dark, settings, made, paused를 넣으면 그 화면
 func shot(_ a: [String]) {
   let b = Board(), n = (a[1] as NSString).lastPathComponent, prefs = n.contains("settings")
   var s = Sight()
@@ -284,9 +275,8 @@ func shot(_ a: [String]) {
   if prefs { s.spots.append(Spot(path: a[0], on: true, own: true, blocked: false)); s.kept = 2; s.updates = true }
   s.login = true; s.version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
   b.s = s
-  let steps = n.contains("steps")
-  let v = steps ? NSHostingView(rootView: AnyView(MailGuide(mail: MailState()) {}.background(Color(nsColor: .windowBackgroundColor)))) : prefs ? NSHostingView(rootView: AnyView(SettingsView(b: b))) : NSHostingView(rootView: AnyView(CheckView(b: b).background(Color(nsColor: .windowBackgroundColor))))
-  v.frame = steps ? NSRect(origin: .zero, size: v.fittingSize) : prefs ? NSRect(x: 0, y: 0, width: 460, height: 720) : NSRect(x: 0, y: 0, width: 540, height: Panes.tall(s))
+  let v = prefs ? NSHostingView(rootView: AnyView(SettingsView(b: b))) : NSHostingView(rootView: AnyView(CheckView(b: b).background(Color(nsColor: .windowBackgroundColor))))
+  v.frame = prefs ? NSRect(x: 0, y: 0, width: 460, height: 660) : NSRect(x: 0, y: 0, width: 540, height: Panes.tall(s))
   let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
   w.appearance = NSAppearance(named: n.contains("dark") ? .darkAqua : .aqua)
   w.contentView = v

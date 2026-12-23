@@ -58,8 +58,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     NSUpdateDynamicServices()
     if !set.bool(forKey: "started") {
       let a = NSAlert()
-      a.messageText = "한글 파일 이름이 깨지지 않게 해 드려요"
-      a.informativeText = "켜 두면 데스크탑, 문서, 다운로드에 새로 저장하는 파일의 한글 이름을 바로 고쳐요. 파일 내용은 그대로예요.\n\n전부터 있던 파일은 그대로 두고, 전송하면 이름이 깨질 파일에 빨간 점을 붙여 드려요.\n\n맥이 폴더를 봐도 되는지 물어보면 허용을 눌러 주세요."
+      a.messageText = "한글 파일 이름을 알아서 고쳐 드려요"
+      a.informativeText = "켜 두면 데스크탑, 문서, 다운로드에 새로 저장하는 파일의 한글 이름을 바로 고쳐요. 파일 내용은 그대로예요.\n\n전부터 있던 파일은 그대로 두고, 전송하면 이름이 깨질 파일에 빨간 점을 붙여 드려요.\n\n\(CheckView.chrome) \(CheckView.zip)\n\n맥이 폴더를 봐도 되는지 물어보면 허용을 눌러 주세요."
       a.addButton(withTitle: "켜기")
       a.addButton(withTitle: "나중에")
       NSApp.activate(ignoringOtherApps: true)
@@ -284,7 +284,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // MARK: 메뉴
   func menuNeedsUpdate(_ m: NSMenu) {
     m.removeAllItems()
-    let head = NSMenuItem(title: paused ? "일시 정지 중이에요" : count > 0 ? "전송 전에 고칠 파일 \(count)개" : "모두 전송 가능해요. 지금까지 \(total)개 고쳤어요", action: nil, keyEquivalent: "")
+    let head = NSMenuItem(title: paused ? "일시 정지 중이에요" : count > 0 ? "전송 전에 고칠 파일 \(count)개" : "고칠 파일이 없어요. 지금까지 \(total)개 고쳤어요", action: nil, keyEquivalent: "")
     head.isEnabled = false
     m.addItem(head)
     for s in spots where s.blocked { add(m, "\(s.name) 폴더에 접근할 수 없어요. 권한 설정…", #selector(privacy)) }
