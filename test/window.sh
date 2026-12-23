@@ -13,7 +13,7 @@ import os,sys,unicodedata as U,zipfile,json
 h,w=sys.argv[1:]; bad=lambda d:sum(x!=U.normalize("NFC",x) for x in os.listdir(h+"/"+d))
 def t(n,v): print("통과" if v else "실패",n)
 if w=="1":
-    z=h+"/send.zip"; t("보낼 압축 만들기",os.path.exists(z) and zipfile.ZipFile(z).namelist()==["send/","send/보낼 것.hwp"]); t("원본은 그대로",bad("send")==1)
+    z=h+"/send.zip"; t("압축 파일 만들기",os.path.exists(z) and zipfile.ZipFile(z).namelist()==["send/","send/보낼 것.hwp"]); t("원본은 그대로",bad("send")==1)
     t("직접 고른 폴더까지 모두 고치기",bad("own")==0 and bad("Documents")==0); t("뺀 폴더는 그대로",bad("Desktop")==1)
 if w=="2":
     t("창을 닫아도 계속 고침",bad("own")==0)

@@ -58,8 +58,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     NSUpdateDynamicServices()
     if !set.bool(forKey: "started") {
       let a = NSAlert()
-      a.messageText = "한글 파일 이름이 풀어지지 않게 해 드려요"
-      a.informativeText = "켜 두면 데스크탑, 문서, 다운로드에 새로 저장하는 파일의 한글 이름을 바로 고칩니다. 파일 내용은 그대로예요.\n\n전부터 있던 파일은 그대로 두고, 보내면 이름이 깨질 파일에 빨간 점을 붙여 드려요.\n\n맥이 폴더를 봐도 되는지 물어보면 허용을 눌러 주세요."
+      a.messageText = "한글 파일 이름이 깨지지 않게 해 드려요"
+      a.informativeText = "켜 두면 데스크탑, 문서, 다운로드에 새로 저장하는 파일의 한글 이름을 바로 고쳐요. 파일 내용은 그대로예요.\n\n전부터 있던 파일은 그대로 두고, 전송하면 이름이 깨질 파일에 빨간 점을 붙여 드려요.\n\n맥이 폴더를 봐도 되는지 물어보면 허용을 눌러 주세요."
       a.addButton(withTitle: "켜기")
       a.addButton(withTitle: "나중에")
       NSApp.activate(ignoringOtherApps: true)
@@ -205,7 +205,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let l = files(b)
     if !l.isEmpty { asked = l.map(Row.init); open() }
   }
-  /// Finder에서 우클릭하고 "보낼 압축 만들기"
+  /// Finder에서 우클릭하고 "압축 파일 만들기"
   @objc func packFiles(_ b: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>) {
     let l = files(b)
     if !l.isEmpty { pack(l, show: true) }
@@ -223,11 +223,11 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .made(let p, let left):
           self.made.removeAll { $0 == p }
           self.made.insert(p, at: 0)
-          if left > 0 { self.note = "바로가기처럼 묶을 수 없는 것 \(left)개는 뺐어요." }
+          if left > 0 { self.note = "압축할 수 없는 항목 \(left)개는 뺐어요." }
           if show, !self.set.bool(forKey: "quiet") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
         case .failed(let why):
           self.note = why
-          if show { self.say("압축을 만들지 못했어요", why) }
+          if show { self.say("압축 파일을 만들지 못했어요", why) }
         }
         self.tell()
       }
@@ -283,11 +283,11 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // MARK: 메뉴
   func menuNeedsUpdate(_ m: NSMenu) {
     m.removeAllItems()
-    let head = NSMenuItem(title: paused ? "멈춰 있어요" : count > 0 ? "보내면 이름이 깨지는 파일 \(count)개" : "다 보내도 돼요. 지금까지 \(total)개 고쳤어요", action: nil, keyEquivalent: "")
+    let head = NSMenuItem(title: paused ? "일시 정지 중이에요" : count > 0 ? "전송 전에 고칠 파일 \(count)개" : "모두 전송 가능해요. 지금까지 \(total)개 고쳤어요", action: nil, keyEquivalent: "")
     head.isEnabled = false
     m.addItem(head)
-    for s in spots where s.blocked { add(m, "\(s.name) 폴더를 볼 수 없어요. 허용하기…", #selector(privacy)) }
-    add(m, "보내도 되는지 확인…", #selector(open))
+    for s in spots where s.blocked { add(m, "\(s.name) 폴더에 접근할 수 없어요. 권한 설정…", #selector(privacy)) }
+    add(m, "전송 가능 여부 확인…", #selector(open))
     let list = NSMenu()
     for c in recent.prefix(10) {
       let one = NSMenuItem(title: c.after, action: nil, keyEquivalent: ""), sub = NSMenu()
@@ -304,7 +304,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     m.addItem(.separator())
     add(m, "설정…", #selector(settings)).keyEquivalent = ","
     add(m, "문제 신고…", #selector(report))
-    add(m, paused ? "다시 켜기" : "잠시 멈추기", #selector(pause))
+    add(m, paused ? "다시 시작" : "일시 정지", #selector(pause))
     add(m, "종료", #selector(NSApplication.terminate(_:)), NSApp).keyEquivalent = "q"
   }
   @discardableResult func add(_ m: NSMenu, _ t: String, _ s: Selector, _ target: AnyObject? = nil) -> NSMenuItem {

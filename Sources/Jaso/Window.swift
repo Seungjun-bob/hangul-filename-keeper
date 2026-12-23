@@ -11,7 +11,7 @@ final class Board: ObservableObject {
 /// 창만 맡는 프로그램. 메뉴 막대 쪽이 보내 주는 대로 그리고, 누른 것을 되돌려 보낸다. 창을 다 닫으면 끝난다.
 final class Panes: NSObject, NSApplicationDelegate, NSWindowDelegate {
   let b = Board()
-  var check: NSWindow?, prefs: NSWindow?, turn = 0
+  var check: NSWindow?, prefs: NSWindow?, turn = 0, auto: CGFloat = 0
   func applicationDidFinishLaunching(_ n: Notification) {
     b.say = { FileHandle.standardOutput.write(line($0)) }
     lines(.standardInput, end: { exit(0) }) { d in
@@ -28,7 +28,7 @@ final class Panes: NSObject, NSApplicationDelegate, NSWindowDelegate {
     b.say("ready")
   }
   func got(_ s: Sight) {
-    if b.s != s { b.s = s }
+    if b.s != s { b.s = s; grow() }
     if s.turn != turn { turn = s.turn; show(s.page) }
   }
   @objc func settings() { show("settings") }
@@ -38,12 +38,29 @@ final class Panes: NSObject, NSApplicationDelegate, NSWindowDelegate {
       w = prefs ?? make("설정", 460, 560, [.titled, .closable], NSHostingView(rootView: SettingsView(b: b)))
       prefs = w
     } else {
-      w = check ?? make("보내도 되는지 확인", 540, 640, [.titled, .closable, .miniaturizable, .resizable], NSHostingView(rootView: CheckView(b: b) { [weak self] in self?.show("settings") }))
+      w = check ?? make("전송 가능 여부 확인", 540, Self.tall(b.s), [.titled, .closable, .miniaturizable, .resizable], NSHostingView(rootView: CheckView(b: b) { [weak self] in self?.show("settings") }))
+      if check == nil { auto = w.contentView?.frame.height ?? 0 }
       check = w
     }
     NSApp.activate(ignoringOtherApps: true)
     w.makeKeyAndOrderFront(nil)
     w.orderFrontRegardless()
+  }
+  /// 파일이 없을 때 빈 창이 크게 뜨지 않게 내용만큼만 연다
+  static func tall(_ s: Sight) -> CGFloat {
+    let l = [s.asked, s.made, s.bad, s.fixed].filter { !$0.isEmpty }
+    return min(640, max(280, 192 + l.reduce(0) { $0 + 38 + CGFloat($1.count) * 50 } + (s.asked.isEmpty ? 0 : 56) + (s.made.isEmpty ? 0 : 36)))
+  }
+  /// 파일이 늘면 위쪽은 그대로 두고 아래로 늘린다. 줄이지는 않고, 쓰는 사람이 크기를 바꿨으면 건드리지 않는다
+  func grow() {
+    guard let w = check, let v = w.contentView, abs(v.frame.height - auto) < 1 else { return }
+    let h = Self.tall(b.s)
+    guard h > auto else { return }
+    var f = w.frame
+    f.origin.y -= h - auto; f.size.height += h - auto
+    if let low = w.screen?.visibleFrame.minY, f.minY < low { f.origin.y = low }
+    auto = h
+    w.setFrame(f, display: true)
   }
   func make(_ t: String, _ x: CGFloat, _ y: CGFloat, _ s: NSWindow.StyleMask, _ v: NSView) -> NSWindow {
     let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: x, height: y), styleMask: s, backing: .buffered, defer: false)
@@ -80,19 +97,19 @@ struct CheckView: View {
       }
       Divider()
       HStack {
-        Text(s.watching.isEmpty ? "고칠 폴더가 없어요" : "보고 있는 폴더 \(s.watching)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        Text(s.watching.isEmpty ? "자동으로 고치는 폴더가 없어요" : "자동으로 고치는 폴더: \(s.watching)").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         Spacer(minLength: 12)
         Button("설정", action: settings)
       }.padding(.horizontal, 20).padding(.vertical, 10)
     }
-    .frame(minWidth: 480, minHeight: 440)
+    .frame(minWidth: 480, minHeight: 280)
     .dropDestination(for: URL.self) { u, _ in b.say("ask", u.map(\.path)); return true } isTargeted: { over = $0 }
   }
   var head: some View {
     let n = s.count, blind = s.watching.isEmpty, unsure = s.asked.contains { ![.ok, .plain].contains($0.verdict) }
     let mark: (String, Color) = n > 0 ? ("exclamationmark.circle.fill", .red) : s.paused || blind ? ("pause.circle.fill", .secondary) : unsure ? ("questionmark.circle.fill", .secondary) : ("checkmark.circle.fill", .green)
-    let title = n > 0 ? "보내면 이름이 깨지는 파일이 \(n)개 있어요" : s.paused ? "멈춰 있어요" : blind ? "고칠 폴더가 없어요" : unsure ? "한 번 더 볼 파일이 있어요" : "지금은 다 보내도 돼요"
-    let sub = n > 0 ? "맥에서는 똑같아 보여도 윈도우에서는 아래처럼 보여요." : s.paused ? "새로 저장하는 파일 이름을 고치지 않고 있어요." : blind ? "설정에서 고칠 폴더를 골라 주세요." : unsure ? "아래 목록에서 확인해 주세요." : "새로 저장하는 파일도 바로 고쳐 드려요."
+    let title = n > 0 ? "전송 전에 고칠 파일이 \(n)개 있어요" : s.paused ? "일시 정지 중이에요" : blind ? "자동으로 고치는 폴더가 없어요" : unsure ? "한 번 더 볼 파일이 있어요" : "모두 전송 가능해요"
+    let sub = n > 0 ? "맥에서는 똑같아 보여도 윈도우에서는 아래처럼 보여요." : s.paused ? "새로 저장하는 파일 이름을 고치지 않고 있어요." : blind ? "설정에서 폴더를 골라 주세요." : unsure ? "아래 목록에서 확인해 주세요." : "새로 저장하는 파일도 바로 고쳐 드려요."
     return HStack(alignment: .center, spacing: 14) {
       Image(systemName: mark.0).font(.system(size: 36)).foregroundStyle(mark.1).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
@@ -101,12 +118,12 @@ struct CheckView: View {
       }.fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 8)
       if n > 0 { Button("모두 고치기") { b.say("fixAll") }.keyboardShortcut(.defaultAction).controlSize(.large) }
-      else if s.paused { Button("다시 켜기") { b.say("resume") }.keyboardShortcut(.defaultAction).controlSize(.large) }
+      else if s.paused { Button("다시 시작") { b.say("resume") }.keyboardShortcut(.defaultAction).controlSize(.large) }
     }
   }
   var drop: some View {
     HStack(spacing: 12) {
-      Text(over ? "놓으면 바로 확인해요" : "보낼 파일을 여기에 끌어다 놓으세요")
+      Text(over ? "놓으면 바로 확인해요" : "전송할 파일을 여기에 끌어다 놓으세요")
       Spacer(minLength: 8)
       Button("파일 고르기…", action: choose)
     }
@@ -124,19 +141,19 @@ struct CheckView: View {
   @ViewBuilder var sending: some View {
     let zipOnly = s.asked.count == 1 && s.asked[0].path.lowercased().hasSuffix(".zip")
     if !s.made.isEmpty {
-      title("만든 압축")
+      title("만든 압축 파일")
       ForEach(lines("만든", s.made)) { l in let r = l.row; line(r).onDrag { NSItemProvider(contentsOf: URL(fileURLWithPath: r.path)) ?? NSItemProvider() }; Divider() }
       Text("카톡이나 메일 창에 바로 끌어다 놓아도 돼요. 원래 파일은 그대로 있어요.").foregroundStyle(.secondary).padding(.vertical, 8)
     }
     HStack {
       title("확인한 파일")
       Spacer()
-      if s.packing { ProgressView().controlSize(.small); Text("묶는 중이에요").foregroundStyle(.secondary) }
-      else if !zipOnly { Button("보낼 압축 만들기") { b.say("pack") } }
+      if s.packing { ProgressView().controlSize(.small); Text("압축하는 중이에요").foregroundStyle(.secondary) }
+      else if !zipOnly { Button("압축 파일 만들기") { b.say("pack") } }
     }.padding(.top, s.made.isEmpty ? 0 : 6)
     if let n = s.note { Text(n).foregroundStyle(.red).padding(.bottom, 6) }
     ForEach(lines("확인", s.asked)) { l in line(l.row); Divider() }
-    Text("메일 앱이나 텔레그램은 보내면서 파일 이름이 다시 깨질 수 있어요. 압축으로 보내면 안에 든 이름은 그대로예요.")
+    Text("메일 앱이나 텔레그램으로 전송하면 파일 이름이 다시 깨질 수 있어요. 여기서 만든 압축 파일로 전송하면 안에 든 이름은 깨지지 않아요.")
       .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
   }
   func title(_ t: String) -> some View { Text(t).font(.headline).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
@@ -157,7 +174,7 @@ struct CheckView: View {
         Text(words(r)).font(.callout).foregroundStyle(r.verdict.bad ? .red : .secondary).lineLimit(1).truncationMode(.middle)
       }
       Spacer(minLength: 8)
-      if r.verdict == .ok || r.verdict == .plain { Label { Text("보내도 돼요") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) } }
+      if r.verdict == .ok || r.verdict == .plain { Label { Text("전송 가능") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) } }
       Button("폴더 열기") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.path)]) }.accessibilityLabel("\(r.name) 폴더 열기")
       if r.verdict.bad { Button("고치기") { b.say("fix", [r.path]) }.accessibilityLabel("\(r.name) 고치기") }
     }.padding(.vertical, 7).contentShape(Rectangle()).help(Hangul.joined((r.path as NSString).abbreviatingWithTildeInPath))
@@ -169,8 +186,8 @@ struct CheckView: View {
     case .inside(let n): return "폴더 안에 깨지는 이름이 \(n)개 있어요"
     case .ok: return "윈도우에서도 이름이 그대로 보여요"
     case .plain: return "한글이 없는 이름이라 깨지지 않아요"
-    case .usb: return "윈도우에 꽂으면 괜찮아요. 메일로는 압축해서 보내세요"
-    case .old: return "이 디스크에서는 못 고쳐요. 압축해서 보내세요"
+    case .usb: return "윈도우에 꽂으면 괜찮아요. 메일로는 압축해서 전송하세요"
+    case .old: return "이 디스크에서는 못 고쳐요. 압축해서 전송하세요"
     case .packed: return "압축 안에 든 이름은 볼 수 없었어요"
     case .unknown: return "확인하지 못했어요"
     }
@@ -191,16 +208,16 @@ struct SettingsView: View {
               Text(f.name)
               Text((f.path as NSString).abbreviatingWithTildeInPath).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
               Spacer(minLength: 8)
-              if f.blocked { Button("허용하기") { b.say("privacy") } }
-              Button("빼기") { b.say("folder", [f.path], false) }.accessibilityLabel("\(f.name) 빼기")
+              if f.blocked { Button("권한 설정") { b.say("privacy") } }
+              Button("제거") { b.say("folder", [f.path], false) }.accessibilityLabel("\(f.name) 목록에서 제거")
             } else {
               Toggle(isOn: Binding(get: { f.on }, set: { b.say("folder", [f.path], $0) })) { Text(f.name) }
-              if f.blocked { Button("허용하기") { b.say("privacy") } }
+              if f.blocked { Button("권한 설정") { b.say("privacy") } }
             }
           }
         }
         Button("폴더 추가…", action: add)
-      } header: { Text("고칠 폴더") }
+      } header: { Text("자동으로 고칠 폴더") }
       Section {
         Toggle(isOn: on("dots", s.dots)) { Text("깨지는 파일에 점 붙이기"); Text("Finder에서 파일 이름 옆에 보여요. 이름을 고치거나 앱을 끄면 없어져요.") }
         if s.dots {
@@ -212,7 +229,7 @@ struct SettingsView: View {
             } }
           }
         }
-        Toggle(isOn: on("zips", s.zips)) { Text("맥에서 만든 압축도 고치기"); Text("압축 안에 든 파일 이름을 고쳐요. 인터넷에서 받은 압축은 그대로 둬요.") }
+        Toggle(isOn: on("zips", s.zips)) { Text("맥에서 만든 압축 파일도 고치기"); Text("압축 안에 든 파일 이름을 고쳐요. 인터넷에서 받은 압축 파일은 그대로 둬요.") }
         Toggle(isOn: on("login", s.login)) { Text("로그인할 때 열기") }
       }
       if s.kept > 0 {
@@ -223,8 +240,8 @@ struct SettingsView: View {
       Section {
         if s.updates {
           Toggle(isOn: on("auto", s.auto)) { Text("새 버전 자동으로 설치") }
-          LabeledContent("지금 버전 \(s.version)") { Button("업데이트 확인") { b.say("update") } }
-        } else { LabeledContent("지금 버전", value: s.version) }
+          LabeledContent("현재 버전 \(s.version)") { Button("업데이트 확인") { b.say("update") } }
+        } else { LabeledContent("현재 버전", value: s.version) }
         LabeledContent { Button("문제 신고") { b.say("report") } } label: { Text("이상한 점이 있었나요?"); Text(verbatim: "help@seisalab.com으로 메일을 써요. 파일 이름은 넣지 않아요.") }
       }
     }.formStyle(.grouped).frame(minWidth: 460, minHeight: 420)
@@ -252,7 +269,7 @@ func shot(_ a: [String]) {
   s.login = true; s.version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
   b.s = s
   let v = prefs ? NSHostingView(rootView: AnyView(SettingsView(b: b))) : NSHostingView(rootView: AnyView(CheckView(b: b).background(Color(nsColor: .windowBackgroundColor))))
-  v.frame = prefs ? NSRect(x: 0, y: 0, width: 460, height: 660) : NSRect(x: 0, y: 0, width: 540, height: 640)
+  v.frame = prefs ? NSRect(x: 0, y: 0, width: 460, height: 660) : NSRect(x: 0, y: 0, width: 540, height: Panes.tall(s))
   let w = NSWindow(contentRect: v.frame, styleMask: [.titled], backing: .buffered, defer: false)
   w.appearance = NSAppearance(named: n.contains("dark") ? .darkAqua : .aqua)
   w.contentView = v

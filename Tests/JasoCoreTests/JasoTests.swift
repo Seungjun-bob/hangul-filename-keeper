@@ -137,7 +137,7 @@ final class JasoTests: XCTestCase {
     make(w + "/" + nfd("견적서.txt"), "내용"); make(w + "/" + nfd("큰 파일.txt"), big); make(w + "/회의 10:30?.txt", "b"); make(w + "/.DS_Store"); make(w + "/._a"); make(w + "/__MACOSX/x"); make(w + "/" + nfd("빈.txt"), "")
     symlink("/etc/hosts", w + "/link"); make(d + "/" + nfd("견적서.txt"), "밖"); let other = d + "/x"; try f.createDirectory(atPath: other, withIntermediateDirectories: true); make(other + "/" + nfd("견적서.txt"), "둘째")
     guard case .made(let z, let left) = Pack.make([w, d + "/" + nfd("견적서.txt"), other + "/" + nfd("견적서.txt")], spare: d) else { return XCTFail() }
-    XCTAssertEqual(left, 1); XCTAssertTrue(same(Files.realName(z)!, "보낼 파일.zip")); XCTAssertEqual(Zip.broken(z), 0)
+    XCTAssertEqual(left, 1); XCTAssertTrue(same(Files.realName(z)!, "전송 파일.zip")); XCTAssertEqual(Zip.broken(z), 0)
     let list = out(["python3", "-c", "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print('|'.join(sorted(i.filename+('' if i.flag_bits&0x800 else '!') for i in z.infolist())))", z], d)
     XCTAssertTrue(same(list, ["견적서 2.txt", "견적서.txt", "보낼 것/", "보낼 것/견적서.txt", "보낼 것/빈 폴더/", "보낼 것/빈.txt", "보낼 것/큰 파일.txt", "보낼 것/회의 10_30_.txt"].sorted { Array($0.unicodeScalars.map(\.value)).lexicographicallyPrecedes(Array($1.unicodeScalars.map(\.value))) }.joined(separator: "|") + "\n"), list)
     for t in [["unzip", "-q", z, "-d", d + "/u"], ["ditto", "-x", "-k", z, d + "/t"], ["bsdtar", "-xf", z, "-C", d + "/b"]] {

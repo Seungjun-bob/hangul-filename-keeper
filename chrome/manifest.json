@@ -2,6 +2,6 @@
   "manifest_version": 3,
   "name": "한글 파일명 지킴이",
   "version": "0.2.0",
-  "description": "맥 크롬으로 파일을 올릴 때 한글 이름이 ㅎㅏㄴㄱㅡㄹ처럼 풀어지지 않게 해요.",
+  "description": "맥 크롬으로 파일을 올릴 때 한글 이름이 ㅎㅏㄴㄱㅡㄹ처럼 깨지지 않게 해요.",
   "content_scripts": [{ "matches": ["<all_urls>"], "js": ["fix.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true, "world": "MAIN" }]
 }

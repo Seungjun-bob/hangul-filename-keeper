@@ -20,8 +20,8 @@
 
 | 폴더 | 하는 일 |
 |---|---|
-| `Sources/JasoCore` | 한글 합치기(Hangul), 이름 고치기와 건드리지 않을 것(Files), 압축(Zip), 폴더 지켜보기(Engine), 보내도 되는지 판정(Check) |
-| `Sources/Jaso` | 메뉴 막대 앱(Menu), "보내도 되는지 확인" 창(Window) |
+| `Sources/JasoCore` | 한글 합치기(Hangul), 이름 고치기와 건드리지 않을 것(Files), 압축(Zip), 폴더 지켜보기(Engine), 전송 가능한지 판정(Check) |
+| `Sources/Jaso` | 메뉴 막대 앱(Menu), "전송 가능 여부 확인" 창(Window) |
 | `chrome` | 크롬 확장. 앱이 고친 파일에는 필요 없다. 앱이 안 보는 폴더의 파일까지 막고 싶을 때만 |
 | `art` | 아이콘 그림. 고친 뒤 `art/make.sh` |
 

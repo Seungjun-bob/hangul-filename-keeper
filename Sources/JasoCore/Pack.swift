@@ -53,9 +53,9 @@ public enum Pack {
   /// 첫 파일 옆에 만든다. USB 메모리거나 그 폴더에 쓸 수 없으면 다운로드 폴더에 만든다
   public static func make(_ paths: [String], spare: String = NSHomeDirectory() + "/Downloads") -> Outcome {
     let (items, left) = gather(paths)
-    guard items.contains(where: { !$0.dir }) else { return .failed("묶을 파일이 없어요.") }
-    if items.count > 65000 || items.reduce(0, { $0 + $1.size }) > 4_000_000_000 { return .failed("4GB보다 크거나 파일이 65,000개가 넘어서 묶을 수 없어요. 나누어 보내 주세요.") }
-    let base = paths.count == 1 ? (items[0].dir ? String(items[0].name.dropLast()) : split(items[0].name).0) : "보낼 파일"
+    guard items.contains(where: { !$0.dir }) else { return .failed("압축할 파일이 없어요.") }
+    if items.count > 65000 || items.reduce(0, { $0 + $1.size }) > 4_000_000_000 { return .failed("4GB보다 크거나 파일이 65,000개가 넘어서 압축할 수 없어요. 나누어 전송해 주세요.") }
+    let base = paths.count == 1 ? (items[0].dir ? String(items[0].name.dropLast()) : split(items[0].name).0) : "전송 파일"
     var fd: Int32 = -1, folder = "", tmp = ""
     let beside = (paths[0] as NSString).deletingLastPathComponent
     for f in Files.disk(beside) == .keeps ? [beside, spare] : [spare, beside] { // USB에 만들면 압축 이름이 또 풀어져 보인다
@@ -72,7 +72,7 @@ public enum Pack {
       // 옮기기 전에 다시 읽어 확인한다
       let h = try FileHandle(forReadingFrom: URL(fileURLWithPath: tmp))
       defer { try? h.close() }
-      guard let b = try Zip.book(h), b.entries.map(\.name) == items.map({ Data($0.name.utf8) }) else { throw Stop(why: "만든 압축이 온전하지 않아 지웠어요. 다시 해 주세요.") }
+      guard let b = try Zip.book(h), b.entries.map(\.name) == items.map({ Data($0.name.utf8) }) else { throw Stop(why: "만든 압축 파일이 온전하지 않아 지웠어요. 다시 해 주세요.") }
       var i = 1
       while true {
         let to = folder + "/" + base + (i == 1 ? "" : " \(i)") + ".zip"
@@ -82,9 +82,9 @@ public enum Pack {
           if lstat(to, &s) != 0, rename(tmp, to) == 0 { kept = true; return .made(to, left: left) }
         } else if errno != EEXIST { throw Stop(why: "이 폴더에는 만들 수 없어요.") }
         i += 1
-        if i > 999 { throw Stop(why: "같은 이름의 압축이 너무 많아요.") }
+        if i > 999 { throw Stop(why: "같은 이름의 압축 파일이 너무 많아요.") }
       }
-    } catch let e as Stop { return .failed(e.why) } catch { return .failed("압축을 만들지 못했어요.") }
+    } catch let e as Stop { return .failed(e.why) } catch { return .failed("압축 파일을 만들지 못했어요.") }
   }
 
   private static func write(_ items: [Item], _ fd: Int32) throws {
@@ -92,13 +92,13 @@ public enum Pack {
     var pos: UInt64 = 0, book = Data()
     let inn = UnsafeMutablePointer<UInt8>.allocate(capacity: size), out = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
     var z = z_stream()
-    guard deflateInit2_(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { throw Stop(why: "압축을 만들지 못했어요.") }
+    guard deflateInit2_(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { throw Stop(why: "압축 파일을 만들지 못했어요.") }
     defer { deflateEnd(&z); inn.deallocate(); out.deallocate() }
     func put(_ p: UnsafeRawPointer, _ n: Int) throws {
       var done = 0
       while done < n {
         let k = Darwin.write(fd, p + done, n - done)
-        if k < 0 { if errno == EINTR { continue }; throw Stop(why: errno == ENOSPC ? "디스크에 남은 자리가 없어요." : "디스크에 쓰지 못했어요.") }
+        if k < 0 { if errno == EINTR { continue }; throw Stop(why: errno == ENOSPC ? "디스크의 저장 공간이 부족해요." : "디스크에 쓰지 못했어요.") }
         done += k
       }
       pos += UInt64(n)
@@ -128,10 +128,10 @@ public enum Pack {
           z.next_in = inn; z.avail_in = UInt32(n)
           repeat {
             z.next_out = out; z.avail_out = UInt32(size)
-            guard deflate(&z, end ? Z_FINISH : Z_NO_FLUSH) != Z_STREAM_ERROR else { throw Stop(why: "압축을 만들지 못했어요.") }
+            guard deflate(&z, end ? Z_FINISH : Z_NO_FLUSH) != Z_STREAM_ERROR else { throw Stop(why: "압축 파일을 만들지 못했어요.") }
             try put(out, size - Int(z.avail_out))
           } while z.avail_out == 0
-          if pos > 0xFFFF_0000 || real > 0xFFFF_0000 { throw Stop(why: "4GB보다 커서 묶을 수 없어요. 나누어 보내 주세요.") }
+          if pos > 0xFFFF_0000 || real > 0xFFFF_0000 { throw Stop(why: "4GB보다 커서 압축할 수 없어요. 나누어 전송해 주세요.") }
         }
         let fix = Zip.p32(UInt64(sum)) + Zip.p32(pos - start) + Zip.p32(real)
         guard fix.withUnsafeBytes({ pwrite(fd, $0.baseAddress, 12, off_t(at) + 14) }) == 12 else { throw Stop(why: "디스크에 쓰지 못했어요.") }
