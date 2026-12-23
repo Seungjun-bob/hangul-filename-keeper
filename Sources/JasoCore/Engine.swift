@@ -12,7 +12,12 @@ public final class Engine {
   private let q = DispatchQueue(label: "jaso.engine", qos: .utility)
   private var stream: FSEventStreamRef?
   private var kept: Set<String>
-  private var tries: [String: (n: Int, since: Date)] = [:]
+  /// n: 내용은 그대로인데 이름만 되돌아온 수, saves: 새로 저장한 수, saved: 마지막으로 고칠 때 파일의 저장 시각
+  private struct Try { var n = 1, saves = 1, since: Date, last: Date, saved: timespec }
+  private var tries: [String: Try] = [:]
+  private var later = Set<String>()
+  /// 10분에 이만큼까지는 저장할 때마다 바로 고치고, 넘으면 breath초에 한 번씩
+  var many = 30, breath = 10.0
   private var waiting: [String: (size: off_t, time: Int)] = [:]
 
   /// kept: 쓰는 사람이 되돌린 파일. 다시 고치지 않는다.
@@ -95,16 +100,29 @@ public final class Engine {
   }
   private func one(_ folder: String, _ name: String) {
     guard Hangul.isSplit(name), !kept.contains(Hangul.joined(folder + "/" + name)) else { return }
-    guard mayTry(Hangul.joined(folder + "/" + name)) else { return }
+    guard mayTry(Hangul.joined(folder + "/" + name), folder + "/" + name) else { return }
     if case .fixed(let c) = Files.fixName(folder: folder, name: name) { onFix?(c) }
   }
-  /// 다른 프로그램이 이름을 자꾸 되돌리면 10분에 세 번까지만 고치고 물러난다
-  private func mayTry(_ p: String) -> Bool {
-    let now = Date()
+  /// 문서를 열어 두고 다시 저장하면 프로그램이 이름을 또 풀어 놓는다. 그때마다 고친다.
+  /// 내용은 그대로인데 이름만 되돌아오면 다른 프로그램과 다투는 것이라 10분에 세 번까지만 고치고 물러난다
+  private func mayTry(_ p: String, _ real: String) -> Bool {
+    var s = stat()
+    guard lstat(real, &s) == 0 else { return false }
+    let now = Date(), at = s.st_mtimespec
     if tries.count > 5000 { tries = tries.filter { now.timeIntervalSince($0.value.since) < 600 } }
-    guard let t = tries[p], now.timeIntervalSince(t.since) < 600 else { tries[p] = (1, now); return true }
-    tries[p] = (t.n + 1, t.since)
-    return t.n < 3
+    guard var t = tries[p], now.timeIntervalSince(t.since) < 600 else { tries[p] = Try(since: now, last: now, saved: at); return true }
+    if at.tv_sec == t.saved.tv_sec, at.tv_nsec == t.saved.tv_nsec { t.n += 1; tries[p] = t; return t.n <= 3 }
+    // 쉴 새 없이 다시 쓰는 프로그램도 있어서 많아지면 쉬엄쉬엄 고친다. 마지막에 저장한 것은 꼭 고친다
+    if t.saves >= many, now.timeIntervalSince(t.last) < breath {
+      if later.insert(p).inserted { q.asyncAfter(deadline: .now() + breath) { [weak self] in
+        guard let self else { return }
+        self.later.remove(p)
+        if self.stream != nil, let n = Files.realName(p) { self.one((p as NSString).deletingLastPathComponent, n) }
+      } }
+      return false
+    }
+    t.n = 1; t.saves += 1; t.last = now; t.saved = at; tries[p] = t
+    return true
   }
 
   /// 압축이 다 만들어질 때까지 기다렸다가 고친다

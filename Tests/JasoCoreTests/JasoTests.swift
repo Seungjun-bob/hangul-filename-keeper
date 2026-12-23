@@ -33,6 +33,26 @@ final class JasoTests: XCTestCase {
     let e = Engine(roots: [d])
     XCTAssertFalse(e.watched(d + "/앱.app/Contents")); XCTAssertFalse(e.watched(d + "/node_modules/x")); XCTAssertFalse(e.watched("/other")); XCTAssertTrue(e.watched(d + "/문서"))
   }
+  /// 엑셀처럼 임시 파일에 쓰고 원래 파일을 지운 뒤 풀어진 이름으로 갈아 끼운다
+  func resave(_ name: String, _ t: String) { let tmp = d + "/.저장중.tmp"; make(tmp, t); unlink(d + "/" + name); XCTAssertEqual(rename(tmp, d + "/" + nfd(name)), 0) }
+  /// 문서를 열어 두고 몇 번을 다시 저장해도 그때마다 고친다(엑셀로 저장해 보다 찾음: 네 번째부터 깨진 채 남았음)
+  func testKeepsFixingWhileSaving() {
+    let e = Engine(roots: [d]); XCTAssertTrue(e.start()); usleep(500_000)
+    for i in 1...12 { resave("견적서.xlsx", "저장 \(i)"); XCTAssertTrue(until(3) { let n = self.names(self.d); return n.count == 1 && !Hangul.isSplit(n[0]) }, "\(i)번째 저장이 깨진 채 남음"); XCTAssertEqual(try? String(contentsOfFile: d + "/견적서.xlsx", encoding: .utf8), "저장 \(i)") }
+    e.stop()
+  }
+  /// 쉴 새 없이 다시 쓰면 쉬엄쉬엄 고치되 마지막 것은 꼭 고친다
+  func testManySavesEndFixed() {
+    let e = Engine(roots: [d]); e.many = 4; e.breath = 1.5; var n = 0; e.onFix = { _ in n += 1 }; XCTAssertTrue(e.start()); usleep(500_000)
+    for i in 0..<20 { resave("기록.txt", "\(i)"); usleep(200_000) }
+    let busy = n; XCTAssertTrue(until(5) { !Hangul.isSplit(self.names(self.d)[0]) }); XCTAssertLessThan(busy, 10); XCTAssertEqual(try? String(contentsOfFile: d + "/기록.txt", encoding: .utf8), "19"); e.stop()
+  }
+  /// 내용은 그대로인데 이름만 자꾸 되돌리는 프로그램과는 세 번까지만 다툰다
+  func testStopsFightingOverName() {
+    let e = Engine(roots: [d]); var n = 0; e.onFix = { _ in n += 1 }; XCTAssertTrue(e.start()); usleep(500_000); make(d + "/" + nfd("다툼.txt"))
+    for _ in 0..<8 { _ = until(1) { !Hangul.isSplit(self.names(self.d)[0]) }; rename(d + "/다툼.txt", d + "/" + nfd("다툼.txt")); usleep(300_000) }
+    XCTAssertEqual(n, 3); XCTAssertTrue(Hangul.isSplit(names(d)[0])); e.stop()
+  }
   func testWatchOneManyAndFolders() {
     let e = Engine(roots: [d]); var loops = 0; e.onFix = { _ in loops += 1 }; XCTAssertTrue(e.start()); usleep(500_000)
     make(d + "/" + nfd("하나.hwp")); XCTAssertTrue(until { self.names(self.d).allSatisfy { !Hangul.isSplit($0) } })
@@ -52,7 +72,8 @@ final class JasoTests: XCTestCase {
   }
   func testStopsWhenAnotherAppPutsItBack() {
     let p = d + "/" + nfd("싸움.txt"); make(p); let e = Engine(roots: [d]); var n = 0; e.onFix = { c in n += 1; DispatchQueue.global().asyncAfter(deadline: .now() + 0.15) { _ = Files.putBack(c) } }; e.start(); usleep(400_000)
-    make(p, "b"); sleep(3); XCTAssertGreaterThan(n, 0); XCTAssertLessThanOrEqual(n, 3); e.stop()
+    make(p, "b"); sleep(3); let end = n; XCTAssertGreaterThan(n, 0); XCTAssertLessThanOrEqual(n, 6, "처음 만든 것과 다시 저장한 것, 세 번씩")
+    sleep(3); XCTAssertEqual(n, end, "물러난 뒤에는 더 건드리지 않는다"); e.stop()
   }
   /// 옛날 파일은 열어 보거나 꼬리표가 붙어도 그대로 두고, 다시 저장하면 고친다
   func testLookingDoesNotRename() {

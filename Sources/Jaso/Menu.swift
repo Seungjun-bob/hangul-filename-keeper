@@ -115,7 +115,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     look()
   }
   func add(_ c: Change) {
-    total += 1
+    // 같은 문서를 여러 번 저장하면 한 줄, 한 개로 센다
+    if let i = recent.firstIndex(where: { $0.path == c.path }) { recent.remove(at: i) } else { total += 1 }
     recent.insert(c, at: 0)
     if recent.count > 1000 { recent.removeLast(recent.count - 1000) }
     if !saving { saving = true; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.saving = false; self.save() } } // 한꺼번에 많이 고칠 때 한 번만 적는다
