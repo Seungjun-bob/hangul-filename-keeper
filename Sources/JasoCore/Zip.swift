@@ -82,9 +82,21 @@ public enum Zip {
     return ((try? book(h, all: false)) ?? nil) != nil
   }
 
+  /// 쓰는 사람이 고치기를 눌렀을 때. 못 고치면 까닭을 돌려준다
+  static func press(_ path: String) -> (fixed: Int, stuck: Stuck?) {
+    let folder = (path as NSString).deletingLastPathComponent
+    var r = fix(path)
+    if case .failed = r, access(folder, W_OK) != 0 { r = Files.opened([folder]) { fix(path) } }
+    if case .fixed(let n) = r { return (n, nil) }
+    guard (broken(path) ?? 0) > 0 else { return (0, nil) }
+    if case .failed = r { let s = Stuck(access(folder, W_OK) == 0 ? 0 : errno, path); if case .other = s { return (0, .zip) }; return (0, s) }
+    return (0, .zip)
+  }
+
   public static func fix(_ path: String) -> ZipResult {
     var before = stat()
     guard lstat(path, &before) == 0, before.st_mode & S_IFMT == S_IFREG, !Files.away(before), before.st_nlink == 1 else { return .notOurs }
+    guard before.st_flags & Files.shut == 0 else { return .failed("잠긴 파일") } // 잠금까지 옮겨 적으면 임시 파일을 지울 수 없다
     let tmp = (path as NSString).deletingLastPathComponent + "/." + UUID().uuidString + ".jaso.tmp"
     var made = false
     defer { if made { unlink(tmp) } }

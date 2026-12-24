@@ -24,6 +24,15 @@ struct Spot: Codable, Equatable, Identifiable {
 struct Sight: Codable, Equatable {
   var bad: [Row] = [], count = 0, asked: [Row] = [], made: [Row] = [], fixed: [Row] = []
   var paused = false, packing = false, note: String?
+  /// 고치기를 눌렀는데 못 고친 파일과 까닭
+  var stuck: [String: Stuck] = [:]
+  func why(_ r: Row) -> Stuck? {
+    guard r.verdict.bad, !stuck.isEmpty else { return nil }
+    let p = Hangul.joined(r.path)
+    if let s = stuck[p] { return s }
+    if case .inside = r.verdict { return stuck.first { $0.key.hasPrefix(p + "/") }?.value }
+    return nil
+  }
   var spots: [Spot] = [], dots = true, color = 6, zips = true, login = false, kept = 0
   var version = "", updates = false, auto = true
   /// 앞으로 나올 창과 그 순번. 순번이 바뀌면 앞으로 나온다

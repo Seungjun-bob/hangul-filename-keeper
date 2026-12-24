@@ -49,7 +49,7 @@ final class Panes: NSObject, NSApplicationDelegate, NSWindowDelegate {
   /// 파일이 없을 때 빈 창이 크게 뜨지 않게 내용만큼만 연다
   static func tall(_ s: Sight) -> CGFloat {
     let l = [s.asked, s.made, s.bad, s.fixed].filter { !$0.isEmpty }
-    return min(640, max(280, 192 + l.reduce(0) { $0 + 38 + CGFloat($1.count) * 50 } + (s.asked.isEmpty ? 0 : CheckView.notes(s.asked).isEmpty ? 16 : 56) + (s.made.isEmpty ? 0 : 36)))
+    return min(640, max(280, 192 + l.reduce(0) { $0 + 38 + CGFloat($1.count) * 50 } + (s.asked.isEmpty ? 0 : CheckView.notes(s.asked).isEmpty ? 16 : 56) + (s.made.isEmpty ? 0 : 36) + CGFloat(s.stuck.count) * 15))
   }
   /// 파일이 늘면 위쪽은 그대로 두고 아래로 늘린다. 줄이지는 않고, 쓰는 사람이 크기를 바꿨으면 건드리지 않는다
   func grow() {
@@ -109,7 +109,8 @@ struct CheckView: View {
     let n = s.count, blind = s.watching.isEmpty, unsure = s.asked.contains { ![.ok, .plain].contains($0.verdict) }
     let mark: (String, Color) = n > 0 ? ("exclamationmark.circle.fill", .red) : s.paused || blind ? ("pause.circle.fill", .secondary) : unsure ? ("questionmark.circle.fill", .secondary) : ("checkmark.circle.fill", .green)
     let title = n > 0 ? "전송 전에 고칠 파일이 \(n)개 있어요" : s.paused ? "일시 정지 중이에요" : blind ? "자동으로 고치는 폴더가 없어요" : unsure ? "한 번 더 볼 파일이 있어요" : "고칠 파일이 없어요"
-    let sub = n > 0 ? "맥에서는 똑같아 보여도 윈도우에서는 아래처럼 보여요." : s.paused ? "새로 저장하는 파일 이름을 고치지 않고 있어요." : blind ? "설정에서 폴더를 골라 주세요." : unsure ? "아래 목록에서 확인해 주세요." : "새로 저장하는 파일은 바로 고쳐 드려요."
+    let no = s.stuck.count
+    let sub = n > 0 && no > 0 ? "\(no)개는 고치지 못했어요. 아래에서 이유를 확인해 주세요." : n > 0 ? "맥에서는 똑같아 보여도 윈도우에서는 아래처럼 보여요." : s.paused ? "새로 저장하는 파일 이름을 고치지 않고 있어요." : blind ? "설정에서 폴더를 골라 주세요." : unsure ? "아래 목록에서 확인해 주세요." : "새로 저장하는 파일은 바로 고쳐 드려요."
     return HStack(alignment: .center, spacing: 14) {
       Image(systemName: mark.0).font(.system(size: 36)).foregroundStyle(mark.1).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 3) {
@@ -178,13 +179,25 @@ struct CheckView: View {
       Image(nsImage: NSWorkspace.shared.icon(forFile: r.path)).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(r.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-        Text(words(r)).font(.callout).foregroundStyle(r.verdict.bad ? .red : .secondary).lineLimit(1).truncationMode(.middle)
+        if let w = s.why(r) { Text(Self.why(w)).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+        else { Text(words(r)).font(.callout).foregroundStyle(r.verdict.bad ? .red : .secondary).lineLimit(1).truncationMode(.middle) }
       }
       Spacer(minLength: 8)
       if r.verdict == .ok || r.verdict == .plain { Label { Text("전송 가능") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) } }
       Button("폴더 열기") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.path)]) }.accessibilityLabel("\(r.name) 폴더 열기")
       if r.verdict.bad { Button("고치기") { b.say("fix", [r.path]) }.accessibilityLabel("\(r.name) 고치기") }
     }.padding(.vertical, 7).contentShape(Rectangle()).help(Hangul.joined((r.path as NSString).abbreviatingWithTildeInPath))
+  }
+  static func why(_ s: Stuck) -> String {
+    switch s {
+    case .taken: return "같은 이름의 파일이 이미 있어서 못 고쳤어요"
+    case .file: return "잠겨 있어서 못 고쳤어요. Finder의 정보 가져오기에서 잠금을 해제해 주세요"
+    case .folder: return "폴더가 잠겨 있어서 못 고쳤어요. 폴더 잠금부터 해제해 주세요"
+    case .right: return "이름을 바꿀 권한이 없어서 못 고쳤어요"
+    case .disk: return "읽기 전용 디스크라서 못 고쳤어요"
+    case .zip: return "이 압축 파일은 고칠 수 없었어요. 압축을 풀고 다시 압축해 주세요"
+    case .other(let n): return "못 고쳤어요. 설정의 문제 신고로 알려 주세요 (오류 \(n))"
+    }
   }
   func words(_ r: Row) -> String {
     switch r.verdict {
@@ -262,13 +275,14 @@ struct SettingsView: View {
   }
 }
 
-/// 시험용: 화면을 그림으로 찍는다. Jaso --shot 폴더 그림.png [확인할 파일…]. 그림 이름에 dark, settings, made, paused를 넣으면 그 화면
+/// 시험용: 화면을 그림으로 찍는다. Jaso --shot 폴더 그림.png [확인할 파일…]. 그림 이름에 dark, settings, made, paused, stuck(모두 고치기를 누른 뒤)을 넣으면 그 화면
 func shot(_ a: [String]) {
   let b = Board(), n = (a[1] as NSString).lastPathComponent, prefs = n.contains("settings")
   var s = Sight()
   s.paused = n.contains("paused")
   s.bad = s.paused ? [] : Engine(roots: [a[0]]).bad().map(Row.init)
   s.asked = a.dropFirst(2).map(Row.init)
+  if n.contains("stuck") { s.stuck = Engine(roots: [a[0]]).fixAll(); s.bad = Engine(roots: [a[0]]).bad().map(Row.init) }
   s.count = s.bad.count
   if n.contains("made"), case .made(let p, _) = Pack.make(Array(a.dropFirst(2))) { s.made = [Row(p)] }
   s.spots = Spot.usual.map { Spot(path: $0, on: true, own: false, blocked: false) }

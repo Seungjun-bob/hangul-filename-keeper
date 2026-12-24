@@ -17,13 +17,35 @@ final class HardTests: XCTestCase {
   func until(_ s: Double = 6, _ ok: () -> Bool) -> Bool { let e = Date() + s; while Date() < e { if ok() { return true }; usleep(20000) }; return ok() }
   func dir(_ p: String) { try! FileManager.default.createDirectory(atPath: p, withIntermediateDirectories: true) }
 
-  /// 잠긴 파일과 읽기만 되는 폴더는 고치지 못한다. 그대로 두고 물러난다
+  /// 저절로 고칠 때는 잠긴 파일과 쓰기가 꺼진 폴더를 그대로 둔다. 고치기를 누르면 쓰기가 꺼진 폴더는 고치고, 잠근 파일은 까닭을 알려 준다
   func testLockedAndReadOnly() {
     let lock = d + "/" + nfd("잠긴 파일.txt"), box = d + "/box"; put(lock, "내용"); chflags(lock, UInt32(UF_IMMUTABLE)); dir(box); put(box + "/" + nfd("읽기만.txt"), "내용"); chmod(box, 0o555)
     guard case .failed = Files.fixName(folder: d, name: nfd("잠긴 파일.txt")), case .failed = Files.fixName(folder: box, name: nfd("읽기만.txt")) else { return XCTFail() }
     XCTAssertEqual(text(lock), "내용"); XCTAssertEqual(text(box + "/" + nfd("읽기만.txt")), "내용")
-    let e = Engine(roots: [d]); e.fixAll(); XCTAssertEqual(e.bad().count, 2); _ = Engine.dots(e.bad(), live: e.live); e.cleanDots(all: true)
+    let e = Engine(roots: [d]); XCTAssertEqual(e.bad().count, 2); XCTAssertEqual(e.fixAll(), [lock.precomposedStringWithCanonicalMapping: .file]); XCTAssertEqual(e.bad().count, 1); XCTAssertEqual(mode(box), 0o555); _ = Engine.dots(e.bad(), live: e.live); e.cleanDots(all: true)
     guard case .made(let z, _) = Pack.make([box + "/" + nfd("읽기만.txt")], spare: d) else { return XCTFail() }; XCTAssertTrue(z.hasPrefix(d + "/") && !z.hasPrefix(box)) // 옆에 못 만들면 다른 곳에
+  }
+  func mode(_ p: String) -> mode_t { var s = stat(); lstat(p, &s); return s.st_mode & 0o7777 }
+  /// 압축을 풀면 폴더째 쓰기가 꺼져 있을 때가 있다. 겹쳐 있어도 고치고, 권한과 내용은 그대로여야 한다
+  func testReadOnlyFolders() throws {
+    let a = d + "/" + nfd("행사 자료"), b = a + "/" + nfd("안쪽"); dir(b); put(a + "/" + nfd("주문.png"), "1"); put(b + "/" + nfd("결제.png"), "2"); chmod(b, 0o500); chmod(a, 0o555)
+    let auto = Engine(roots: [d]); auto.start(); usleep(400_000); put(d + "/" + nfd("새 파일.txt")); XCTAssertTrue(until { self.names(self.d).contains { self.same($0, "새 파일.txt") } }); auto.stop()
+    XCTAssertEqual(auto.bad().count, 4); XCTAssertEqual(mode(a), 0o555) // 저절로는 권한을 건드리지 않는다
+    let e = Engine(roots: [d]); var l: [Change] = []; e.onFix = { l.append($0) }; XCTAssertEqual(e.fixAll(), [:]); XCTAssertEqual(e.bad(), []); XCTAssertEqual(l.count, 4)
+    XCTAssertTrue(names(d).contains { same($0, "행사 자료") }); XCTAssertEqual(text(d + "/행사 자료/주문.png"), "1"); XCTAssertEqual(text(d + "/행사 자료/안쪽/결제.png"), "2"); XCTAssertEqual(mode(d + "/행사 자료"), 0o555); XCTAssertEqual(mode(d + "/행사 자료/안쪽"), 0o500)
+    for c in l.reversed() { XCTAssertTrue(Files.putBack(c), c.after) }; XCTAssertEqual(e.bad().count, 4); XCTAssertEqual(mode(d + "/행사 자료"), 0o555) // 되돌리기도 된다
+    XCTAssertEqual(Check.repair(a), .ok); XCTAssertEqual(e.bad(), []); XCTAssertEqual(mode(d + "/행사 자료/안쪽"), 0o500) // 한 줄만 고치기
+  }
+  /// 못 고친 것은 까닭을 알려 주고, 임시 파일을 남기지 않는다. 여러 번 눌러도 매번 다시 해 본다
+  func testSaysWhyStuck() {
+    let lock = d + "/" + nfd("잠금.txt"), box = d + "/" + nfd("잠근 폴더"), z = d + "/자료.zip", w = d + "/쓰기금지", src = d + "/src"; put(lock); dir(box); put(box + "/" + nfd("속.txt")); dir(w); dir(src); put(src + "/" + nfd("견적서.txt"))
+    sh("cd '\(d)' && ditto -c -k src 자료.zip && cp 자료.zip 쓰기금지/z.zip && rm -rf src"); chflags(lock, UInt32(UF_IMMUTABLE)); chflags(box, UInt32(UF_IMMUTABLE)); chflags(z, UInt32(UF_IMMUTABLE)); chmod(w, 0o555)
+    let e = Engine(roots: [d]), n = { (p: String) in p.precomposedStringWithCanonicalMapping }, want: [String: Stuck] = [n(lock): .file, n(box): .file, n(box + "/" + nfd("속.txt")): .folder, n(z): .file]
+    for _ in 0..<5 { XCTAssertEqual(e.fixAll(), want) }
+    XCTAssertEqual(names(d).count, 4); XCTAssertEqual(Zip.broken(w + "/z.zip"), 0); XCTAssertEqual(mode(w), 0o555)
+    var one: [String: Stuck] = [:]; Check.repair(lock, stuck: { one[$0] = $1 }); XCTAssertEqual(one, [n(lock): .file])
+    chflags(lock, 0); chflags(box, 0); chflags(z, 0); XCTAssertEqual(e.fixAll(), [:]); XCTAssertEqual(e.bad(), []) // 잠금을 풀면 바로 된다
+    XCTAssertEqual(Stuck(EROFS, d), .disk); XCTAssertEqual(Stuck(EACCES, "/usr/bin/true"), .right); XCTAssertEqual(Stuck(.taken, d), .taken); XCTAssertNil(Stuck(.nothing, d))
   }
   /// 못 읽는 폴더, 끊어진 바로가기, 제자리를 가리키는 바로가기가 섞여 있어도 끝까지 훑는다
   func testOddFolders() {

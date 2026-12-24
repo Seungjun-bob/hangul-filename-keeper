@@ -20,6 +20,24 @@ public enum Rules {
 
 public enum Fix: Equatable { case fixed(Change), nothing, taken, failed(Int32) }
 
+/// 고치기를 눌렀는데도 못 고친 까닭
+public enum Stuck: Codable, Equatable {
+  case taken       // 합친 이름의 파일이 이미 있다
+  case file        // Finder에서 잠근 파일
+  case folder      // Finder에서 잠근 폴더 안에 있다
+  case right       // 다른 사람 것이거나 권한이 없다
+  case disk        // 읽기만 되는 디스크
+  case zip         // 압축을 새로 쓰지 못했다
+  case other(Int32)
+  init?(_ f: Fix, _ path: String) {
+    switch f { case .fixed, .nothing: return nil; case .taken: self = .taken; case .failed(let e): self.init(e, path) }
+  }
+  init(_ e: Int32, _ path: String) {
+    func shut(_ p: String) -> Bool { var s = stat(); return lstat(p, &s) == 0 && s.st_flags & Files.shut != 0 }
+    self = e == EROFS ? .disk : shut(path) ? .file : shut((path as NSString).deletingLastPathComponent) ? .folder : e == EACCES || e == EPERM ? .right : .other(e)
+  }
+}
+
 public enum Files {
   /// 디스크에 실제로 적힌 이름. 맥은 분리된 이름으로 물어도 합쳐진 파일을 찾아 주므로 꼭 확인해야 한다.
   public static func realName(_ path: String) -> String? {
@@ -66,7 +84,28 @@ public enum Files {
     return max(added, s.st_mtimespec.tv_sec, s.st_birthtimespec.tv_sec)
   }
 
-  public static func fixName(folder: String, name: String) -> Fix {
+  static let shut = UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND)
+  /// 쓰기가 꺼진 폴더를 잠깐 켰다가 원래대로 돌려놓는다. 압축을 풀면 이런 폴더가 생기는데, 그 안에서는 이름을 바꿀 수 없다.
+  /// 쓰는 사람이 고치기나 되돌리기를 눌렀을 때만 쓴다. 내 폴더만 켜고, Finder에서 잠근 것은 일부러 한 것이라 그대로 둔다
+  static func opened<T>(_ dirs: [String], _ work: () -> T) -> T {
+    var back: [(Int32, mode_t)] = []
+    for d in dirs {
+      let f = open(d, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      if f < 0 { continue }
+      var s = stat()
+      if fstat(f, &s) == 0, s.st_uid == getuid(), s.st_mode & S_IWUSR == 0, s.st_flags & shut == 0, fchmod(f, s.st_mode & 0o7777 | S_IWUSR) == 0 { back.append((f, s.st_mode & 0o7777)) } else { close(f) }
+    }
+    defer { for (f, m) in back { fchmod(f, m); close(f) } }
+    return work()
+  }
+
+  /// press: 쓰는 사람이 고치기를 눌렀나
+  public static func fixName(folder: String, name: String, press: Bool = false) -> Fix {
+    let f = turn(folder, name)
+    guard press, f == .failed(EACCES) || f == .failed(EPERM) else { return f }
+    return opened([folder, folder + "/" + name]) { turn(folder, name) }
+  }
+  private static func turn(_ folder: String, _ name: String) -> Fix {
     guard !Rules.leaveName(name), Hangul.isSplit(name) else { return .nothing }
     let from = folder + "/" + name, after = Hangul.joined(name), to = folder + "/" + after
     guard let real = realName(from), Hangul.isSplit(real), disk(folder) == .keeps else { return .nothing }
@@ -84,7 +123,10 @@ public enum Files {
     return .fixed(Change(id: UUID(), folder: folder, before: real, after: after, date: Date()))
   }
 
-  public static func putBack(_ c: Change) -> Bool { rename(c.path, c.folder + "/" + c.before) == 0 }
+  public static func putBack(_ c: Change) -> Bool {
+    let to = c.folder + "/" + c.before
+    return rename(c.path, to) == 0 || (errno == EACCES && opened([c.folder, c.path]) { rename(c.path, to) == 0 })
+  }
 
   public static func list(_ folder: String) -> [(name: String, isDir: Bool)]? {
     guard let d = opendir(folder) else { return nil }

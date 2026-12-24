@@ -173,11 +173,20 @@ public final class Engine {
       if Tag.on(p), all || !Check.look(p).bad { Tag.take(p) }
     } }
   }
-  public func fixAll() {
-    q.sync { for r in roots { Files.walk(r, deep: true, skip: skip) { f, n in
-      self.one(f, n)
-      let p = f + "/" + Hangul.joined(n)
-      if Rules.ext(n) == "zip", !self.kept.contains(p), case .fixed(let c) = Zip.fix(p) { self.onZip?(p, c) }
-    } } }
+  /// 쓰는 사람이 모두 고치기를 눌렀을 때. 못 고친 파일과 까닭을 돌려준다. 몇 번을 눌러도 매번 다시 해 본다
+  @discardableResult public func fixAll() -> [String: Stuck] {
+    q.sync {
+      var out: [String: Stuck] = [:]
+      for r in roots { Files.walk(r, deep: true, skip: skip) { f, n in
+        let p = Hangul.joined(f + "/" + n)
+        if self.kept.contains(p) { return }
+        let x = Files.fixName(folder: f, name: n, press: true)
+        if case .fixed(let c) = x { self.onFix?(c) } else if let s = Stuck(x, f + "/" + n) { out[p] = s }
+        guard Rules.ext(n) == "zip", !Rules.leaveName(n) else { return }
+        let z = Zip.press(f + "/" + Hangul.joined(n))
+        if z.fixed > 0 { self.onZip?(p, z.fixed) } else if out[p] == nil, let s = z.stuck { out[p] = s }
+      } }
+      return out
+    }
   }
 }

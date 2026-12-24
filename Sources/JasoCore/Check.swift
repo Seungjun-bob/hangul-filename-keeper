@@ -48,12 +48,17 @@ public enum Check {
   }
 
   /// 고친다. 이름, 폴더 안 이름, 압축 안 이름까지
-  @discardableResult public static func repair(_ path: String, _ done: (Change) -> Void = { _ in }) -> Verdict {
+  @discardableResult public static func repair(_ path: String, stuck: (String, Stuck) -> Void = { _, _ in }, _ done: (Change) -> Void = { _ in }) -> Verdict {
     var p = path
-    let folder = (path as NSString).deletingLastPathComponent
-    if let real = Files.realName(path), case .fixed(let c) = Files.fixName(folder: folder, name: real) { done(c); p = c.path }
-    if case .zip = look(p) { _ = Zip.fix(p) }
-    if case .inside = look(p) { Files.walk(p, deep: true) { if case .fixed(let c) = Files.fixName(folder: $0, name: $1) { done(c) } } }
+    @discardableResult func name(_ folder: String, _ n: String) -> Change? {
+      let f = Files.fixName(folder: folder, name: n, press: true)
+      if case .fixed(let c) = f { done(c); return c }
+      if let s = Stuck(f, folder + "/" + n) { stuck(Hangul.joined(folder + "/" + n), s) }
+      return nil
+    }
+    if let real = Files.realName(path), let c = name((path as NSString).deletingLastPathComponent, real) { p = c.path }
+    if case .zip = look(p), let s = Zip.press(p).stuck { stuck(Hangul.joined(p), s) }
+    if case .inside = look(p) { Files.walk(p, deep: true) { name($0, $1) } }
     return look(p)
   }
 }

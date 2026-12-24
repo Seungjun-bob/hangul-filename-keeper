@@ -8,7 +8,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let set = UserDefaults.standard, home = NSHomeDirectory(), panel = Panel()
   var engine: Engine?, update: Update?
   var recent: [Change] = [], bad: [Row] = [], asked: [Row] = [], made: [String] = [], fixed: [Row] = []
-  var packing = false, note: String?, page = "check", turn = 0
+  var packing = false, note: String?, page = "check", turn = 0, stuck: [String: Stuck] = [:]
   var timer: Timer?, term: DispatchSourceSignal?
   var looking = false, lookAll = false, dotLater = false, quitting = false, saving = false
   let dotQ = DispatchQueue(label: "jaso.dots", qos: .utility)
@@ -179,7 +179,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func tell() {
     guard panel.run != nil else { return }
     var s = Sight()
-    s.bad = Array(bad.prefix(200)); s.count = count; s.asked = asked; s.made = made.map(Row.init); s.fixed = fixed
+    s.stuck = stuck
+    s.bad = Array((stuck.isEmpty ? bad : bad.filter { s.why($0) != nil } + bad.filter { s.why($0) == nil }).prefix(200)); s.count = count; s.asked = asked; s.made = made.map(Row.init); s.fixed = fixed
     s.paused = paused; s.packing = packing; s.note = note
     s.spots = spots; s.dots = dots; s.color = color; s.zips = zips; s.kept = kept.count
     s.login = SMAppService.mainApp.status == .enabled
@@ -238,7 +239,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     switch a.what {
     case "ready": panel.yield(); tell()
     case "ask": asked = a.paths.map(Row.init); made = []; note = nil; icon()
-    case "done": asked = []; made = []; note = nil; icon()
+    case "done": asked = []; made = []; note = nil; stuck = [:]; icon()
     case "fixAll": all()
     case "fix": if let p = a.paths.first { one(p) }
     case "pack": pack(asked.map(\.path), show: false)
@@ -266,8 +267,9 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   func one(_ p: String) {
     DispatchQueue.global(qos: .userInitiated).async {
-      Check.repair(p) { c in DispatchQueue.main.async { self.add(c) } }
-      DispatchQueue.main.async { self.look() }
+      var no: [String: Stuck] = [:]
+      Check.repair(p, stuck: { no[$0] = $1 }) { c in DispatchQueue.main.async { self.add(c) } }
+      DispatchQueue.main.async { let k = Hangul.joined(p); self.stuck = self.stuck.filter { $0.key != k && !$0.key.hasPrefix(k + "/") }.merging(no) { $1 }; self.look() }
     }
   }
   func all() {
@@ -275,9 +277,9 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if engine == nil { e.onFix = { c in DispatchQueue.main.async { self.add(c) } } }
     let more = askedBad
     DispatchQueue.global(qos: .userInitiated).async {
-      e.fixAll()
-      for p in more { Check.repair(p) { c in DispatchQueue.main.async { self.add(c) } } }
-      DispatchQueue.main.async { self.look() }
+      var no = e.fixAll()
+      for p in more { Check.repair(p, stuck: { no[$0] = $1 }) { c in DispatchQueue.main.async { self.add(c) } } }
+      DispatchQueue.main.async { self.stuck = no; self.look() }
     }
   }
 

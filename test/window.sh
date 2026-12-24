@@ -7,6 +7,7 @@ import os,sys,unicodedata as U
 h=sys.argv[1]; N=lambda s:U.normalize("NFD",s)
 for d in ("Desktop","Documents","Downloads","own","send","Library/Application Support","Library/Preferences"): os.makedirs(h+"/"+d)
 for d,n in (("Desktop","발표.pptx"),("Documents","견적서.xlsx"),("own","직접 고른 폴더.txt"),("send","보낼 것.hwp")): open(f"{h}/{d}/{N(n)}","w").write("a")
+g=h+"/own/"+N("행사 자료"); os.mkdir(g); open(g+"/"+N("주문페이지.png"),"w").write("a"); os.chmod(g,0o555) # 압축을 풀면 이렇게 쓰기가 꺼진 폴더가 생긴다
 P
 look() { python3 - "$H" "$1" <<'P'
 import os,sys,unicodedata as U,zipfile,json
@@ -15,6 +16,7 @@ def t(n,v): print("통과" if v else "실패",n)
 if w=="1":
     z=h+"/send.zip"; t("압축 파일 만들기",os.path.exists(z) and zipfile.ZipFile(z).namelist()==["send/","send/보낼 것.hwp"]); t("원본은 그대로",bad("send")==1)
     t("직접 고른 폴더까지 모두 고치기",bad("own")==0 and bad("Documents")==0); t("뺀 폴더는 그대로",bad("Desktop")==1)
+    t("쓰기가 꺼진 폴더 안도 고치고 권한은 그대로",bad("own/행사 자료")==0 and os.stat(h+"/own/행사 자료").st_mode&0o777==0o555)
 if w=="2":
     t("창을 닫아도 계속 고침",bad("own")==0)
 P
